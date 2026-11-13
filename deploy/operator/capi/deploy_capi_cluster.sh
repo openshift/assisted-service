@@ -89,11 +89,15 @@ if [ "${DISCONNECTED}" = "true" ]; then
       export PROVIDER_IMAGE="${PROVIDER_LOCAL_IMAGE}"
     fi
   
-    # [TEMP]. mirrored release image and CAPI operator image in that release image to local mirror registry until 
+    # [TEMP]. mirrored release image and CAPI operator image in that release image to local mirror registry until
     # https://github.com/openshift/hypershift/blob/825484eb33d14b4ab849b428d134582320655fcf/support/backwardcompat/backwardcompat.go#L42 is removed
-    # This requires oc mirror v2 which copies the images along with its digest and the digest is needed because hypershift hard-coded these images
-    RELEASE_IMAGE_HCP_OVERRIDE="${RELEASE_IMAGE_HCP_OVERRIDE:-quay.io/openshift-release-dev/ocp-release@sha256:7f183e9b5610a2c9f9aabfd5906b418adfbe659f441b019933426a19bf6a5962}"
-    CAPI_IMAGE="${CAPI_IMAGE:-quay.io/openshift-release-dev/ocp-v4.0-art-dev@sha256:b573d5ddf848eca57fae686f6ca2297b2424b8431bbcb08d3e2cdb19fe1a146a}"
+    # This requires oc mirror v2 which copies the images along with its digest and the digest is needed because hypershift hard-coded these images.
+    # Prefer env overrides (e.g. HyperShift's pinned release); otherwise use the release under test and its
+    # cluster-capi-controllers image (HyperShift ImageStreamCAPI).
+    RELEASE_IMAGE_HCP_OVERRIDE="${RELEASE_IMAGE_HCP_OVERRIDE:-${ASSISTED_OPENSHIFT_INSTALL_RELEASE_IMAGE}}"
+    if [[ -z "${CAPI_IMAGE:-}" ]]; then
+      CAPI_IMAGE="$(oc adm release info "${RELEASE_IMAGE_HCP_OVERRIDE}" --image-for=cluster-capi-controllers)"
+    fi
     cat << EOM > isc.yaml
 kind: ImageSetConfiguration
 apiVersion: mirror.openshift.io/v2alpha1
