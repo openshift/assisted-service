@@ -36,6 +36,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
 func newInfraEnvRequest(image *aiv1beta1.InfraEnv) ctrl.Request {
@@ -1362,6 +1363,9 @@ var _ = Describe("infraEnv reconcile", func() {
 					NetConfig: aiv1beta1.NetConfig{Raw: []byte(hostStaticNetworkConfig.NetworkYaml)},
 				})
 			Expect(c.Create(ctx, nmstateConfig)).To(BeNil())
+			crossNamespaceNMStateConfig := newNMStateConfig("cross-namespace-NMStateConfig", "another-namespace", NMStateLabelName, NMStateLabelValue,
+				aiv1beta1.NMStateConfigSpec{NetConfig: aiv1beta1.NetConfig{Raw: []byte("cross-namespace-config")}})
+			Expect(c.Create(ctx, crossNamespaceNMStateConfig)).To(BeNil())
 			clusterDeployment := newClusterDeployment("clusterDeployment", testNamespace, getDefaultClusterDeploymentSpec("clusterDeployment-test", "test-cluster-aci", "pull-secret"))
 			Expect(c.Create(ctx, clusterDeployment)).To(BeNil())
 
@@ -1420,6 +1424,39 @@ var _ = Describe("infraEnv reconcile", func() {
 			Expect(conditionsv1.FindStatusCondition(infraEnvImage.Status.Conditions, aiv1beta1.ImageCreatedCondition).Message).To(HavePrefix(aiv1beta1.InfraEnvAvailableMessage))
 			Expect(conditionsv1.FindStatusCondition(infraEnvImage.Status.Conditions, aiv1beta1.ImageCreatedCondition).Reason).To(Equal(aiv1beta1.InfraEnvAvailableReason))
 			Expect(conditionsv1.FindStatusCondition(infraEnvImage.Status.Conditions, aiv1beta1.ImageCreatedCondition).Status).To(Equal(corev1.ConditionTrue))
+		})
+
+		It("enqueues only same-namespace InfraEnvs matching the full label selector", func() {
+			nmstateConfig := newNMStateConfig("nmstate", testNamespace, NMStateLabelName, NMStateLabelValue, aiv1beta1.NMStateConfigSpec{})
+			nmstateConfig.Labels["role"] = "worker"
+
+			matchingInfraEnv := newInfraEnvImage("matching", testNamespace, aiv1beta1.InfraEnvSpec{
+				NMStateConfigLabelSelector: metav1.LabelSelector{
+					MatchExpressions: []metav1.LabelSelectorRequirement{{
+						Key:      "role",
+						Operator: metav1.LabelSelectorOpIn,
+						Values:   []string{"worker"},
+					}},
+				},
+			})
+			unmatchedInfraEnv := newInfraEnvImage("unmatched", testNamespace, aiv1beta1.InfraEnvSpec{
+				NMStateConfigLabelSelector: metav1.LabelSelector{MatchLabels: map[string]string{
+					NMStateLabelName: NMStateLabelValue,
+					"role":           "control-plane",
+				}},
+			})
+			crossNamespaceInfraEnv := newInfraEnvImage("cross-namespace", "another-namespace", aiv1beta1.InfraEnvSpec{
+				NMStateConfigLabelSelector: metav1.LabelSelector{MatchLabels: map[string]string{NMStateLabelName: NMStateLabelValue}},
+			})
+			for _, infraEnv := range []*aiv1beta1.InfraEnv{matchingInfraEnv, unmatchedInfraEnv, crossNamespaceInfraEnv} {
+				Expect(c.Create(ctx, infraEnv)).To(Succeed())
+			}
+
+			requests := ir.mapNMStateConfigToInfraEnv(ctx, nmstateConfig)
+			Expect(requests).To(Equal([]reconcile.Request{{NamespacedName: types.NamespacedName{
+				Namespace: testNamespace,
+				Name:      matchingInfraEnv.Name,
+			}}}))
 		})
 
 		It("create new infraEnv image with an invalid nmstate config - fail", func() {
