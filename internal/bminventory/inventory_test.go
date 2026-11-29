@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,6 +30,7 @@ import (
 	"github.com/go-openapi/runtime/middleware"
 	"github.com/go-openapi/strfmt"
 	"github.com/go-openapi/swag"
+	"github.com/golang-jwt/jwt/v4"
 	"github.com/google/uuid"
 	"github.com/kelseyhightower/envconfig"
 	"github.com/lib/pq"
@@ -70,6 +72,7 @@ import (
 	"github.com/openshift/assisted-service/internal/versions"
 	"github.com/openshift/assisted-service/models"
 	"github.com/openshift/assisted-service/pkg/auth"
+	params "github.com/openshift/assisted-service/pkg/context"
 	"github.com/openshift/assisted-service/pkg/executer"
 	"github.com/openshift/assisted-service/pkg/filemiddleware"
 	"github.com/openshift/assisted-service/pkg/generator"
@@ -8830,8 +8833,12 @@ var _ = Describe("infraEnvs", func() {
 
 		BeforeEach(func() {
 			cfg := auth.GetConfigRHSSO()
-			bm.authHandler = auth.NewRHSSOAuthenticator(cfg, nil, common.GetTestLog().WithField("pkg", "auth"), db)
-			bm.authzHandler = auth.NewAuthzHandler(cfg, nil, common.GetTestLog().WithField("pkg", "auth"), db)
+			mockAuthz := ocm.NewMockOCMAuthorization(ctrl)
+			mockAuthz.EXPECT().AccessReview(gomock.Any(), userName1, ocm.AMSActionCreate, "", ocm.BareMetalClusterResource).
+				Return(true, nil).AnyTimes()
+			client := &ocm.Client{Authorization: mockAuthz, Cache: cache.New(time.Minute, time.Minute)}
+			bm.authHandler = auth.NewRHSSOAuthenticator(cfg, client, common.GetTestLog().WithField("pkg", "auth"), db)
+			bm.authzHandler = auth.NewAuthzHandler(cfg, client, common.GetTestLog().WithField("pkg", "auth"), db)
 
 			payload := &ocm.AuthPayload{Role: ocm.UserRole}
 			payload.Username = userName1
@@ -8894,8 +8901,12 @@ var _ = Describe("infraEnvs", func() {
 
 		BeforeEach(func() {
 			cfg := auth.GetConfigRHSSO()
-			bm.authHandler = auth.NewRHSSOAuthenticator(cfg, nil, common.GetTestLog().WithField("pkg", "auth"), db)
-			bm.authzHandler = auth.NewAuthzHandler(cfg, nil, common.GetTestLog().WithField("pkg", "auth"), db)
+			mockAuthz := ocm.NewMockOCMAuthorization(ctrl)
+			mockAuthz.EXPECT().AccessReview(gomock.Any(), userName1, ocm.AMSActionCreate, "", ocm.BareMetalClusterResource).
+				Return(true, nil).AnyTimes()
+			client := &ocm.Client{Authorization: mockAuthz, Cache: cache.New(time.Minute, time.Minute)}
+			bm.authHandler = auth.NewRHSSOAuthenticator(cfg, client, common.GetTestLog().WithField("pkg", "auth"), db)
+			bm.authzHandler = auth.NewAuthzHandler(cfg, client, common.GetTestLog().WithField("pkg", "auth"), db)
 
 			payload := &ocm.AuthPayload{Role: ocm.UserRole}
 			payload.Username = userName1
@@ -9671,15 +9682,19 @@ var _ = Describe("infraEnvs", func() {
 			bm = createInventory(db, Config{})
 			mockOcmAuthz = ocm.NewMockOCMAuthorization(ctrl)
 			mockOcmClient := &ocm.Client{Cache: cache.New(10*time.Minute, 30*time.Minute), Authorization: mockOcmAuthz}
+			mockOcmAuthz.EXPECT().AccessReview(gomock.Any(), userName2, ocm.AMSActionCreate, "", ocm.BareMetalClusterResource).
+				Return(true, nil).AnyTimes()
 			bm.authHandler = auth.NewRHSSOAuthenticator(cfg, mockOcmClient, common.GetTestLog().WithField("pkg", "auth"), db)
 			bm.authzHandler = auth.NewAuthzHandler(cfg, mockOcmClient, common.GetTestLog().WithField("pkg", "auth"), db)
-			payload = &ocm.AuthPayload{Role: ocm.UserRole}
+			payload = &ocm.AuthPayload{Role: ocm.UserRole, Organization: "org1"}
 
 			err := db.Create(&common.Cluster{
 				Cluster: models.Cluster{
-					ID:       &clusterID,
-					Kind:     swag.String(models.ClusterKindCluster),
-					UserName: userName1}}).Error
+					ID:                &clusterID,
+					Kind:              swag.String(models.ClusterKindCluster),
+					OrgID:             "org1",
+					AmsSubscriptionID: strfmt.UUID(uuid.NewString()),
+					UserName:          userName1}}).Error
 			Expect(err).ShouldNot(HaveOccurred())
 		})
 
@@ -12599,8 +12614,12 @@ var _ = Describe("List clusters", func() {
 
 		BeforeEach(func() {
 			cfg := auth.GetConfigRHSSO()
-			bm.authHandler = auth.NewRHSSOAuthenticator(cfg, nil, common.GetTestLog().WithField("pkg", "auth"), db)
-			bm.authzHandler = auth.NewAuthzHandler(cfg, nil, common.GetTestLog().WithField("pkg", "auth"), db)
+			mockAuthz := ocm.NewMockOCMAuthorization(ctrl)
+			mockAuthz.EXPECT().AccessReview(gomock.Any(), userName1, ocm.AMSActionCreate, "", ocm.BareMetalClusterResource).
+				Return(true, nil).AnyTimes()
+			client := &ocm.Client{Authorization: mockAuthz, Cache: cache.New(time.Minute, time.Minute)}
+			bm.authHandler = auth.NewRHSSOAuthenticator(cfg, client, common.GetTestLog().WithField("pkg", "auth"), db)
+			bm.authzHandler = auth.NewAuthzHandler(cfg, client, common.GetTestLog().WithField("pkg", "auth"), db)
 
 			payload := &ocm.AuthPayload{Role: ocm.UserRole}
 			payload.Username = userName1
@@ -12665,8 +12684,12 @@ var _ = Describe("List clusters", func() {
 
 		BeforeEach(func() {
 			cfg := auth.GetConfigRHSSO()
-			bm.authHandler = auth.NewRHSSOAuthenticator(cfg, nil, common.GetTestLog().WithField("pkg", "auth"), db)
-			bm.authzHandler = auth.NewAuthzHandler(cfg, nil, common.GetTestLog().WithField("pkg", "auth"), db)
+			mockAuthz := ocm.NewMockOCMAuthorization(ctrl)
+			mockAuthz.EXPECT().AccessReview(gomock.Any(), userName1, ocm.AMSActionCreate, "", ocm.BareMetalClusterResource).
+				Return(true, nil).AnyTimes()
+			client := &ocm.Client{Authorization: mockAuthz, Cache: cache.New(time.Minute, time.Minute)}
+			bm.authHandler = auth.NewRHSSOAuthenticator(cfg, client, common.GetTestLog().WithField("pkg", "auth"), db)
+			bm.authzHandler = auth.NewAuthzHandler(cfg, client, common.GetTestLog().WithField("pkg", "auth"), db)
 
 			payload := &ocm.AuthPayload{Role: ocm.UserRole}
 			payload.Username = userName1
@@ -18900,15 +18923,19 @@ var _ = Describe("V2UpdateHostIgnition - with rhsso auth", func() {
 		bm = createInventory(db, Config{})
 		mockOcmAuthz = ocm.NewMockOCMAuthorization(ctrl)
 		mockOcmClient := &ocm.Client{Cache: cache.New(10*time.Minute, 30*time.Minute), Authorization: mockOcmAuthz}
+		mockOcmAuthz.EXPECT().AccessReview(gomock.Any(), userName2, ocm.AMSActionCreate, "", ocm.BareMetalClusterResource).
+			Return(true, nil).AnyTimes()
 		bm.authHandler = auth.NewRHSSOAuthenticator(cfg, mockOcmClient, common.GetTestLog().WithField("pkg", "auth"), db)
 		bm.authzHandler = auth.NewAuthzHandler(cfg, mockOcmClient, common.GetTestLog().WithField("pkg", "auth"), db)
-		payload = &ocm.AuthPayload{Role: ocm.UserRole}
+		payload = &ocm.AuthPayload{Role: ocm.UserRole, Organization: "org1"}
 
 		cluster := &common.Cluster{
 			Cluster: models.Cluster{
-				ID:       &clusterID,
-				Kind:     swag.String(models.ClusterKindCluster),
-				UserName: userName1,
+				ID:                &clusterID,
+				Kind:              swag.String(models.ClusterKindCluster),
+				OrgID:             "org1",
+				AmsSubscriptionID: strfmt.UUID(uuid.NewString()),
+				UserName:          userName1,
 			},
 		}
 		Expect(db.Create(cluster).Error).ToNot(HaveOccurred())
@@ -18936,6 +18963,7 @@ var _ = Describe("V2UpdateHostIgnition - with rhsso auth", func() {
 	})
 
 	AfterEach(func() {
+		ctrl.Finish()
 		common.DeleteTestDB(db, dbName)
 	})
 
@@ -19548,16 +19576,18 @@ var _ = Describe("BindHost - with rhsso auth", func() {
 		bm = createInventory(db, Config{})
 		mockOcmAuthz = ocm.NewMockOCMAuthorization(ctrl)
 		mockOcmClient := &ocm.Client{Cache: cache.New(10*time.Minute, 30*time.Minute), Authorization: mockOcmAuthz}
+		mockOcmAuthz.EXPECT().AccessReview(gomock.Any(), userName2, ocm.AMSActionCreate, "", ocm.BareMetalClusterResource).
+			Return(true, nil).AnyTimes()
 		bm.authHandler = auth.NewRHSSOAuthenticator(cfg, mockOcmClient, common.GetTestLog().WithField("pkg", "auth"), db)
 		bm.authzHandler = auth.NewAuthzHandler(cfg, mockOcmClient, common.GetTestLog().WithField("pkg", "auth"), db)
-		payload = &ocm.AuthPayload{Role: ocm.UserRole}
+		payload = &ocm.AuthPayload{Role: ocm.UserRole, Organization: "org1"}
 
 		err := db.Create(&common.Cluster{
 			Cluster: models.Cluster{
 				ID:               &clusterID,
 				Kind:             swag.String(models.ClusterKindCluster),
 				OpenshiftVersion: common.TestDefaultConfig.OpenShiftVersion,
-				UserName:         userName1}}).Error
+				OrgID:            "org1", AmsSubscriptionID: strfmt.UUID(uuid.NewString()), UserName: userName1}}).Error
 		Expect(err).ShouldNot(HaveOccurred())
 		err = db.Create(&common.InfraEnv{InfraEnv: models.InfraEnv{ID: &infraEnvID}}).Error
 		Expect(err).ShouldNot(HaveOccurred())
@@ -19566,6 +19596,7 @@ var _ = Describe("BindHost - with rhsso auth", func() {
 	})
 
 	AfterEach(func() {
+		ctrl.Finish()
 		common.DeleteTestDB(db, dbName)
 	})
 
@@ -19941,12 +19972,16 @@ var _ = Describe("V2UpdateHostInstallerArgs - with rhsso auth", func() {
 		bm = createInventory(db, Config{})
 		mockOcmAuthz = ocm.NewMockOCMAuthorization(ctrl)
 		mockOcmClient := &ocm.Client{Cache: cache.New(10*time.Minute, 30*time.Minute), Authorization: mockOcmAuthz}
+		mockOcmAuthz.EXPECT().AccessReview(gomock.Any(), userName2, ocm.AMSActionCreate, "", ocm.BareMetalClusterResource).
+			Return(true, nil).AnyTimes()
 		bm.authHandler = auth.NewRHSSOAuthenticator(cfg, mockOcmClient, common.GetTestLog().WithField("pkg", "auth"), db)
 		bm.authzHandler = auth.NewAuthzHandler(cfg, mockOcmClient, common.GetTestLog().WithField("pkg", "auth"), db)
-		payload = &ocm.AuthPayload{Role: ocm.UserRole}
+		payload = &ocm.AuthPayload{Role: ocm.UserRole, Organization: "org1"}
 
 		clusterKind := models.ClusterKindCluster
-		err := db.Create(&common.Cluster{Cluster: models.Cluster{ID: &clusterID, UserName: userName1, Kind: &clusterKind}}).Error
+		err := db.Create(&common.Cluster{Cluster: models.Cluster{ID: &clusterID, OrgID: "org1",
+			AmsSubscriptionID: strfmt.UUID(uuid.NewString()),
+			UserName:          userName1, Kind: &clusterKind}}).Error
 		Expect(err).ShouldNot(HaveOccurred())
 
 		// add a host
@@ -19955,6 +19990,7 @@ var _ = Describe("V2UpdateHostInstallerArgs - with rhsso auth", func() {
 	})
 
 	AfterEach(func() {
+		ctrl.Finish()
 		common.DeleteTestDB(db, dbName)
 	})
 
@@ -23265,5 +23301,214 @@ var _ = Describe("CreateHostInKubeKeyNamespace", func() {
 		// Verify the record is actually soft-deleted (not active)
 		Expect(db.Model(&common.Host{}).Where("id = ? AND infra_env_id = ?", hostID.String(), infraEnvID2.String()).Count(&count).Error).ToNot(HaveOccurred())
 		Expect(count).To(Equal(int64(0)))
+	})
+})
+
+var _ = Describe("RHSSO draft delegation workflow", func() {
+	var (
+		db             *gorm.DB
+		dbName         string
+		bm             *bareMetalInventory
+		server         *httptest.Server
+		tokens         map[string]string
+		grant          atomic.Bool
+		grantedSub     atomic.Value
+		amsUnavailable atomic.Bool
+	)
+
+	BeforeEach(func() {
+		db, dbName = common.PrepareTestDB()
+		var cfg Config
+		Expect(envconfig.Process("test", &cfg)).To(Succeed())
+		bm = createInventory(db, cfg)
+		bm.clusterApi = cluster.NewManager(cluster.Config{}, common.GetTestLog(), db,
+			commontesting.GetDummyNotificationStream(ctrl), mockEvents,
+			nil, nil, nil, nil, nil, mockOperatorManager, nil, nil, nil, nil, nil, false, nil)
+		mockUsageReports()
+		grant.Store(false)
+		amsUnavailable.Store(false)
+		grantedSub.Store("")
+
+		pub, priv, err := auth.GenKeys(2048)
+		Expect(err).NotTo(HaveOccurred())
+		cert, _, kid, err := auth.GenJSJWKS(priv, pub)
+		Expect(err).NotTo(HaveOccurred())
+		tokens = make(map[string]string)
+		for _, user := range []string{"owner", "engineer", "member", "outsider"} {
+			org := "org1"
+			if user == "outsider" {
+				org = "org2"
+			}
+			token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+				"username": user, "org_id": org, "exp": time.Now().Add(time.Hour).Unix(),
+			})
+			token.Header["kid"] = kid
+			tokens[user], err = token.SignedString(priv)
+			Expect(err).NotTo(HaveOccurred())
+		}
+		authCfg := &auth.Config{AuthType: auth.TypeRHSSO, JwkCert: string(cert), EnableOrgTenancy: true}
+		mockAuthz := ocm.NewMockOCMAuthorization(ctrl)
+		ocmClient := &ocm.Client{Authorization: mockAuthz, Cache: cache.New(time.Minute, time.Minute)}
+		mockAuthz.EXPECT().CapabilityReview(gomock.Any(), gomock.Any(), ocm.BareMetalCapabilityName, ocm.AccountCapabilityType).
+			Return(false, nil).AnyTimes()
+		mockAuthz.EXPECT().AccessReview(gomock.Any(), gomock.Any(), ocm.AMSActionCreate, "", ocm.BareMetalClusterResource).
+			DoAndReturn(func(_ context.Context, user, _, _, _ string) (bool, error) {
+				return user == "owner", nil
+			}).AnyTimes()
+		mockAuthz.EXPECT().AccessReview(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), ocm.Subscription).
+			DoAndReturn(func(_ context.Context, user, action, sub, _ string) (bool, error) {
+				if amsUnavailable.Load() {
+					return false, errors.New("AMS unavailable")
+				}
+				return grant.Load() && user == "engineer" && action == ocm.AMSActionUpdate && sub == grantedSub.Load().(string), nil
+			}).AnyTimes()
+		bm.authHandler = auth.NewRHSSOAuthenticator(authCfg, ocmClient, common.GetTestLog(), db)
+		bm.authzHandler = auth.NewAuthzHandler(authCfg, ocmClient, common.GetTestLog(), db)
+		h, err := restapi.Handler(restapi.Config{
+			AuthUserAuth: bm.authHandler.AuthUserAuth, AuthAgentAuth: bm.authHandler.AuthAgentAuth,
+			AuthImageAuth: bm.authHandler.AuthImageAuth, Authorizer: bm.authzHandler.CreateAuthorizer(),
+			InstallerAPI: bm, InnerMiddleware: params.ContextHandler(), Logger: func(string, ...interface{}) {},
+		})
+		Expect(err).NotTo(HaveOccurred())
+		server = httptest.NewServer(h)
+	})
+
+	AfterEach(func() {
+		server.Close()
+		ctrl.Finish()
+		common.DeleteTestDB(db, dbName)
+	})
+
+	request := func(user, method, path string, body interface{}, expected int, result interface{}) {
+		var data []byte
+		if body != nil {
+			var err error
+			data, err = json.Marshal(body)
+			Expect(err).NotTo(HaveOccurred())
+		}
+		req, err := http.NewRequest(method, server.URL+"/api/assisted-install/v2"+path, bytes.NewReader(data))
+		Expect(err).NotTo(HaveOccurred())
+		req.Header.Set("Authorization", "Bearer "+tokens[user])
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := server.Client().Do(req)
+		Expect(err).NotTo(HaveOccurred())
+		defer resp.Body.Close()
+		response, err := io.ReadAll(resp.Body)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(expected), "%s %s as %s: %s", method, path, user, response)
+		if result != nil {
+			Expect(json.Unmarshal(response, result)).To(Succeed())
+		}
+	}
+
+	It("creates a cluster over HTTP and enforces grants through listing, InfraEnv creation and revocation", func() {
+		By("creating an administrator-owned draft and its reserved subscription")
+		mockClusterRegisterSuccess(true)
+		subID := uuid.NewString()
+		sub, err := amgmtv1.NewSubscription().ID(subID).Status(ocm.SubscriptionStatusReserved).Build()
+		Expect(err).NotTo(HaveOccurred())
+		mockAccountsMgmt.EXPECT().CreateSubscription(gomock.Any(), gomock.Any(), gomock.Any()).Return(sub, nil)
+		var created models.Cluster
+		request("owner", http.MethodPost, "/clusters", getDefaultClusterCreateParams(), http.StatusCreated, &created)
+		Expect(created.ID).NotTo(BeNil())
+		Expect(created.UserName).To(Equal("owner"))
+		Expect(created.AmsSubscriptionID.String()).To(Equal(subID))
+		grantedSub.Store(subID)
+		clusterPath := "/clusters/" + created.ID.String()
+		persisted, err := common.GetClusterFromDB(db, *created.ID, common.SkipEagerLoading)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(persisted.UserName).To(Equal("owner"))
+		Expect(persisted.OrgID).To(Equal("org1"))
+		fmt.Fprintf(GinkgoWriter, "Created draft %s through the running REST service with signed RHSSO JWTs\n", created.ID)
+
+		By("hiding the draft until a grant is assigned")
+		var clusters []*models.Cluster
+		request("engineer", http.MethodGet, "/clusters", nil, http.StatusOK, &clusters)
+		Expect(clusters).To(BeEmpty())
+		request("engineer", http.MethodGet, clusterPath, nil, http.StatusNotFound, nil)
+
+		By("exposing only the assigned draft and preserving its administrator owner")
+		otherID := strfmt.UUID(uuid.NewString())
+		Expect(db.Create(&common.Cluster{Cluster: models.Cluster{
+			ID: &otherID, Kind: swag.String(models.ClusterKindCluster),
+			UserName: "owner", OrgID: "org1", AmsSubscriptionID: strfmt.UUID(uuid.NewString()),
+		}}).Error).To(Succeed())
+		grant.Store(true)
+		request("engineer", http.MethodGet, "/clusters", nil, http.StatusOK, &clusters)
+		Expect(clusters).To(HaveLen(1))
+		Expect(*clusters[0].ID).To(Equal(*created.ID))
+		request("engineer", http.MethodGet, clusterPath, nil, http.StatusOK, &created)
+		Expect(created.UserName).To(Equal("owner"))
+		request("member", http.MethodGet, "/clusters", nil, http.StatusOK, &clusters)
+		Expect(clusters).To(BeEmpty())
+		// An ungranted organization member must not read the draft directly, nor
+		// download its credentials, even though a grant exists for the engineer.
+		request("member", http.MethodGet, clusterPath, nil, http.StatusNotFound, nil)
+		request("member", http.MethodGet, clusterPath+"/credentials", nil, http.StatusNotFound, nil)
+		request("outsider", http.MethodGet, clusterPath, nil, http.StatusNotFound, nil)
+
+		By("denying new clusters, imports and unbound InfraEnvs to the engineer")
+		request("engineer", http.MethodPost, "/clusters", getDefaultClusterCreateParams(), http.StatusForbidden, nil)
+		request("engineer", http.MethodPost, "/clusters/import", map[string]string{}, http.StatusForbidden, nil)
+		infraParams := &models.InfraEnvCreateParams{
+			Name: swag.String("delegated-infra-env"), OpenshiftVersion: common.TestDefaultConfig.OpenShiftVersion,
+			PullSecret: swag.String(fakePullSecret),
+		}
+		request("engineer", http.MethodPost, "/infra-envs", infraParams, http.StatusForbidden, nil)
+
+		By("allowing an engineer-created InfraEnv only when bound to the assigned cluster")
+		mockInfraEnvRegisterSuccess()
+		mockEvents.EXPECT().SendInfraEnvEvent(gomock.Any(), eventstest.NewEventMatcher(
+			eventstest.WithNameMatcher(eventgen.InfraEnvRegisteredEventName))).Times(1)
+		infraParams.ClusterID = created.ID
+		var infraEnv models.InfraEnv
+		request("engineer", http.MethodPost, "/infra-envs", infraParams, http.StatusCreated, &infraEnv)
+		Expect(infraEnv.ClusterID).To(Equal(*created.ID))
+		Expect(infraEnv.UserName).To(Equal("engineer"))
+		infraPath := "/infra-envs/" + infraEnv.ID.String()
+		var infraEnvs []*models.InfraEnv
+		request("engineer", http.MethodGet, "/infra-envs", nil, http.StatusOK, &infraEnvs)
+		Expect(infraEnvs).To(HaveLen(1))
+		request("member", http.MethodGet, "/infra-envs", nil, http.StatusOK, &infraEnvs)
+		Expect(infraEnvs).To(BeEmpty())
+
+		By("denying deletion while the engineer has only update permission")
+		request("engineer", http.MethodDelete, clusterPath, nil, http.StatusForbidden, nil)
+		request("engineer", http.MethodDelete, infraPath, nil, http.StatusForbidden, nil)
+
+		By("revoking both lists and reads, including new image tokens, without flushing caches")
+		grant.Store(false)
+		request("engineer", http.MethodGet, "/clusters", nil, http.StatusOK, &clusters)
+		Expect(clusters).To(BeEmpty())
+		request("engineer", http.MethodGet, "/infra-envs", nil, http.StatusOK, &infraEnvs)
+		Expect(infraEnvs).To(BeEmpty())
+		request("engineer", http.MethodGet, clusterPath, nil, http.StatusNotFound, nil)
+		request("engineer", http.MethodGet, infraPath, nil, http.StatusNotFound, nil)
+		request("engineer", http.MethodGet, infraPath+"/downloads/image-url", nil, http.StatusNotFound, nil)
+		request("owner", http.MethodGet, clusterPath, nil, http.StatusOK, nil)
+	})
+
+	It("fails list requests and bound InfraEnv registration closed when AMS is unavailable", func() {
+		clusterID := strfmt.UUID(uuid.NewString())
+		infraEnvID := strfmt.UUID(uuid.NewString())
+		Expect(db.Create(&common.Cluster{Cluster: models.Cluster{
+			ID: &clusterID, Kind: swag.String(models.ClusterKindCluster),
+			UserName: "owner", OrgID: "org1", AmsSubscriptionID: strfmt.UUID(uuid.NewString()),
+		}}).Error).To(Succeed())
+		Expect(db.Create(&common.InfraEnv{InfraEnv: models.InfraEnv{
+			ID: &infraEnvID, ClusterID: clusterID, UserName: "engineer", OrgID: "org1",
+		}}).Error).To(Succeed())
+		amsUnavailable.Store(true)
+		request("engineer", http.MethodGet, "/clusters", nil, http.StatusInternalServerError, nil)
+		request("engineer", http.MethodGet, "/infra-envs", nil, http.StatusInternalServerError, nil)
+		mockEvents.EXPECT().SendInfraEnvEvent(gomock.Any(), eventstest.NewEventMatcher(
+			eventstest.WithNameMatcher(eventgen.InfraEnvRegistrationFailedEventName))).Times(1)
+		request("engineer", http.MethodPost, "/infra-envs", &models.InfraEnvCreateParams{
+			Name: swag.String("must-not-be-created"), ClusterID: &clusterID,
+			OpenshiftVersion: common.TestDefaultConfig.OpenShiftVersion, PullSecret: swag.String(fakePullSecret),
+		}, http.StatusInternalServerError, nil)
+		var count int64
+		Expect(db.Model(&common.InfraEnv{}).Count(&count).Error).To(Succeed())
+		Expect(count).To(Equal(int64(1)))
 	})
 })
