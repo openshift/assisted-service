@@ -1,3 +1,79 @@
+function mirror_command_succeeded() {
+  log_file="${1}"
+  local grep_rc=0
+
+  grep -qE 'one or more errors occurred|errors during mirroring|error: unable to copy layer' "${log_file}" || grep_rc=$?
+  case "${grep_rc}" in
+    0) return 1 ;;
+    1) return 0 ;;
+    *) return 2 ;;
+  esac
+}
+
+function mirror_command_name() {
+  local args=("$@")
+  local i=0
+
+  if [[ "${args[0]}" == "env" ]]; then
+    i=1
+    while [[ "${args[i]}" == *=* ]]; do
+      i=$((i + 1))
+    done
+  fi
+
+  echo "${args[i]}"
+}
+
+function run_mirror_command_with_retry() {
+  attempts="${MIRROR_RETRY_ATTEMPTS:-5}"
+  interval="${MIRROR_RETRY_INTERVAL:-60}"
+  log_file=""
+  rc=0
+  success_rc=0
+  cmd_name=$(mirror_command_name "$@")
+  # Callers often enable xtrace; disable it around command execution so registry
+  # hosts and image refs from argv are not expanded into CI logs.
+  local was_xtrace=false
+  [[ $- == *x* ]] && was_xtrace=true
+  # shopt -qo queries set -o options; plain shopt -q does not detect pipefail.
+  local was_pipefail=false
+  shopt -qo pipefail && was_pipefail=true
+
+  for attempt in $(seq 1 "${attempts}"); do
+    if ! log_file=$(mktemp); then
+      echo "Mirror failed: could not create temporary log file" >&2
+      return 1
+    fi
+    echo "Mirror attempt ${attempt}/${attempts}: ${cmd_name}"
+
+    set +x
+    rc=0
+    "$@" > "${log_file}" 2>&1 || rc=$?
+    ${was_xtrace} && set -x
+
+    success_rc=0
+    mirror_command_succeeded "${log_file}" || success_rc=$?
+
+    if [[ "${rc}" -eq 0 && "${success_rc}" -eq 0 ]]; then
+      echo "Mirror attempt ${attempt}/${attempts}: ${cmd_name} succeeded"
+      rm -f "${log_file}"
+      return 0
+    fi
+
+    echo "Mirror failed (exit=${rc}), waiting ${interval}s before retry..."
+    if [[ "${attempt}" -lt "${attempts}" ]]; then
+      sleep "${interval}"
+    else
+      if [[ -n "${ARTIFACT_DIR:-}" ]]; then
+        cp "${log_file}" "${ARTIFACT_DIR}/mirror_failed_${cmd_name}_${attempt}.log"
+      fi
+    fi
+    rm -f "${log_file}"
+  done
+
+  return 1
+}
+
 function mirror_package() {
   # Here we will do the next actions:
   # 1. Create an index of specific packages from specific remote indexes
@@ -156,4 +232,10 @@ function ocp_mirror_release() {
   oc adm -a "${pull_secret_file}" release mirror \
          --from="${source_image}" \
          --to="${dest_mirror_repo}"
+}
+
+function install_oc_mirrorv2() {
+  OC_MIRROR_URL=${OC_MIRROR_URL:-https://mirror.openshift.com/pub/cgw/oc-mirror/latest/oc-mirror-rhel9-linux-amd64.tar.gz}
+  curl -L --retry 5 --connect-timeout 30 -s "${OC_MIRROR_URL}" | tar xvz -C /usr/local/bin/
+  chmod +x /usr/local/bin/oc-mirror
 }
