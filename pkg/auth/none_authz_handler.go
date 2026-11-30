@@ -44,4 +44,8 @@ func (*NoneHandler) HasOrgBasedCapability(ctx context.Context, capability string
 	return true, nil
 }
 
+func (*NoneHandler) AllowedToUseAssistedInstaller(ctx context.Context) (bool, error) {
+	return true, nil
+}
+
 func (*NoneHandler) SetMetrics(metricsAPI metrics.API) {}
