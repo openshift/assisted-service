@@ -74,27 +74,27 @@ arches:
     name: gcc
     evr: 11.5.0-17.el9_9
     sourcerpm: gcc-11.5.0-17.el9_9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/g/git-2.52.0-1.el9.aarch64.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/g/git-2.52.1-1.el9_9.aarch64.rpm
     repoid: rhel-9-for-aarch64-appstream-rpms
-    size: 46043
-    checksum: sha256:f4d886f18118389689f2c1f5a4940ae5a2f3c9e280197cc96b612f341e07986a
+    size: 46031
+    checksum: sha256:b07f3b6cf617fddf45cfdcd5a4cf35ff13df1b85386e981f728b0c0edbba3e4e
     name: git
-    evr: 2.52.0-1.el9
-    sourcerpm: git-2.52.0-1.el9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/g/git-core-2.52.0-1.el9.aarch64.rpm
+    evr: 2.52.1-1.el9_9
+    sourcerpm: git-2.52.1-1.el9_9.src.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/g/git-core-2.52.1-1.el9_9.aarch64.rpm
     repoid: rhel-9-for-aarch64-appstream-rpms
-    size: 5392428
-    checksum: sha256:7082917982981bf611c089e7d9d53b63e969af61a37cfd65b5c4081d5b260a1c
+    size: 5393944
+    checksum: sha256:001a5cbe3fbf79d4a1f408c827a42d29d9b5124062bd3b0d3aa1acc70fc2e4a3
     name: git-core
-    evr: 2.52.0-1.el9
-    sourcerpm: git-2.52.0-1.el9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/g/git-core-doc-2.52.0-1.el9.noarch.rpm
+    evr: 2.52.1-1.el9_9
+    sourcerpm: git-2.52.1-1.el9_9.src.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/g/git-core-doc-2.52.1-1.el9_9.noarch.rpm
     repoid: rhel-9-for-aarch64-appstream-rpms
-    size: 3300095
-    checksum: sha256:cf375cd9a48d244df37bb0c9ff58aa3c6f3d21d7446cc0cf902c9659fecf8343
+    size: 3303063
+    checksum: sha256:1a743a99587b5a978c9371331789ec1d538a7f24c22c2b21d14414681768affe
     name: git-core-doc
-    evr: 2.52.0-1.el9
-    sourcerpm: git-2.52.0-1.el9.src.rpm
+    evr: 2.52.1-1.el9_9
+    sourcerpm: git-2.52.1-1.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/g/glibc-devel-2.34-290.el9_9.aarch64.rpm
     repoid: rhel-9-for-aarch64-appstream-rpms
     size: 577620
@@ -319,13 +319,13 @@ arches:
     name: perl-Getopt-Std
     evr: 1.12-484.el9_8
     sourcerpm: perl-5.32.1-484.el9_8.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/p/perl-Git-2.52.0-1.el9.noarch.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/p/perl-Git-2.52.1-1.el9_9.noarch.rpm
     repoid: rhel-9-for-aarch64-appstream-rpms
-    size: 44211
-    checksum: sha256:3c57cee7cf3de7a79bef821448b01f48473d2fb9367509f57912a2f1ae7c3009
+    size: 44177
+    checksum: sha256:ebcb6c485673dc5ccbed0a5d5848f4bded673ecdb73c76adba64886ec1b7657b
     name: perl-Git
-    evr: 2.52.0-1.el9
-    sourcerpm: git-2.52.0-1.el9.src.rpm
+    evr: 2.52.1-1.el9_9
+    sourcerpm: git-2.52.1-1.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/p/perl-HTTP-Tiny-0.076-462.el9.noarch.rpm
     repoid: rhel-9-for-aarch64-appstream-rpms
     size: 58720
@@ -1086,27 +1086,27 @@ arches:
     name: gcc
     evr: 11.5.0-17.el9_9
     sourcerpm: gcc-11.5.0-17.el9_9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/g/git-2.52.0-1.el9.ppc64le.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/g/git-2.52.1-1.el9_9.ppc64le.rpm
     repoid: rhel-9-for-ppc64le-appstream-rpms
-    size: 46062
-    checksum: sha256:2cdea78aef60b9786fe2cd5aa5ee556f5ef4fcd310ea155ecbec7623cd413743
+    size: 46057
+    checksum: sha256:59a5c658f50beea0a22f865e69176a625688353b9a518d98c8b35e1d59de195c
     name: git
-    evr: 2.52.0-1.el9
-    sourcerpm: git-2.52.0-1.el9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/g/git-core-2.52.0-1.el9.ppc64le.rpm
+    evr: 2.52.1-1.el9_9
+    sourcerpm: git-2.52.1-1.el9_9.src.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/g/git-core-2.52.1-1.el9_9.ppc64le.rpm
     repoid: rhel-9-for-ppc64le-appstream-rpms
-    size: 5770569
-    checksum: sha256:e668b76924c62f495eeac80e47fd1157ca30eac03515b1db59b7978e4fbd4029
+    size: 5771223
+    checksum: sha256:2f90dc17986c393d3f730f2a74990f67d3fe4f1d302c99df6042399e6edecc2f
     name: git-core
-    evr: 2.52.0-1.el9
-    sourcerpm: git-2.52.0-1.el9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/g/git-core-doc-2.52.0-1.el9.noarch.rpm
+    evr: 2.52.1-1.el9_9
+    sourcerpm: git-2.52.1-1.el9_9.src.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/g/git-core-doc-2.52.1-1.el9_9.noarch.rpm
     repoid: rhel-9-for-ppc64le-appstream-rpms
-    size: 3300095
-    checksum: sha256:cf375cd9a48d244df37bb0c9ff58aa3c6f3d21d7446cc0cf902c9659fecf8343
+    size: 3303063
+    checksum: sha256:1a743a99587b5a978c9371331789ec1d538a7f24c22c2b21d14414681768affe
     name: git-core-doc
-    evr: 2.52.0-1.el9
-    sourcerpm: git-2.52.0-1.el9.src.rpm
+    evr: 2.52.1-1.el9_9
+    sourcerpm: git-2.52.1-1.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/g/glibc-devel-2.34-290.el9_9.ppc64le.rpm
     repoid: rhel-9-for-ppc64le-appstream-rpms
     size: 591403
@@ -1331,13 +1331,13 @@ arches:
     name: perl-Getopt-Std
     evr: 1.12-484.el9_8
     sourcerpm: perl-5.32.1-484.el9_8.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/p/perl-Git-2.52.0-1.el9.noarch.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/p/perl-Git-2.52.1-1.el9_9.noarch.rpm
     repoid: rhel-9-for-ppc64le-appstream-rpms
-    size: 44211
-    checksum: sha256:3c57cee7cf3de7a79bef821448b01f48473d2fb9367509f57912a2f1ae7c3009
+    size: 44177
+    checksum: sha256:ebcb6c485673dc5ccbed0a5d5848f4bded673ecdb73c76adba64886ec1b7657b
     name: perl-Git
-    evr: 2.52.0-1.el9
-    sourcerpm: git-2.52.0-1.el9.src.rpm
+    evr: 2.52.1-1.el9_9
+    sourcerpm: git-2.52.1-1.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/p/perl-HTTP-Tiny-0.076-462.el9.noarch.rpm
     repoid: rhel-9-for-ppc64le-appstream-rpms
     size: 58720
@@ -2098,27 +2098,27 @@ arches:
     name: gcc
     evr: 11.5.0-17.el9_9
     sourcerpm: gcc-11.5.0-17.el9_9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/g/git-2.52.0-1.el9.s390x.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/g/git-2.52.1-1.el9_9.s390x.rpm
     repoid: rhel-9-for-s390x-appstream-rpms
-    size: 46055
-    checksum: sha256:572de9cf7ef00a62c6ce24f90dc9c01d0cb1aa7ae9a059504bd6d89c10769824
+    size: 46058
+    checksum: sha256:8be5a0ffb0ddef3be4382551fcad9deb357a632ec6b80062137b139efec1511f
     name: git
-    evr: 2.52.0-1.el9
-    sourcerpm: git-2.52.0-1.el9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/g/git-core-2.52.0-1.el9.s390x.rpm
+    evr: 2.52.1-1.el9_9
+    sourcerpm: git-2.52.1-1.el9_9.src.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/g/git-core-2.52.1-1.el9_9.s390x.rpm
     repoid: rhel-9-for-s390x-appstream-rpms
-    size: 5146305
-    checksum: sha256:597cbf37ecfcf13761cb5d19f216d3444fe31817023fc5bf2367fdf7ab168268
+    size: 5146808
+    checksum: sha256:4772cae7df9886108a68f9518d411cbc20b003b04ddcbab4f4aa03a16ba821b7
     name: git-core
-    evr: 2.52.0-1.el9
-    sourcerpm: git-2.52.0-1.el9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/g/git-core-doc-2.52.0-1.el9.noarch.rpm
+    evr: 2.52.1-1.el9_9
+    sourcerpm: git-2.52.1-1.el9_9.src.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/g/git-core-doc-2.52.1-1.el9_9.noarch.rpm
     repoid: rhel-9-for-s390x-appstream-rpms
-    size: 3300095
-    checksum: sha256:cf375cd9a48d244df37bb0c9ff58aa3c6f3d21d7446cc0cf902c9659fecf8343
+    size: 3303063
+    checksum: sha256:1a743a99587b5a978c9371331789ec1d538a7f24c22c2b21d14414681768affe
     name: git-core-doc
-    evr: 2.52.0-1.el9
-    sourcerpm: git-2.52.0-1.el9.src.rpm
+    evr: 2.52.1-1.el9_9
+    sourcerpm: git-2.52.1-1.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/g/glibc-devel-2.34-290.el9_9.s390x.rpm
     repoid: rhel-9-for-s390x-appstream-rpms
     size: 58072
@@ -2350,13 +2350,13 @@ arches:
     name: perl-Getopt-Std
     evr: 1.12-484.el9_8
     sourcerpm: perl-5.32.1-484.el9_8.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/p/perl-Git-2.52.0-1.el9.noarch.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/p/perl-Git-2.52.1-1.el9_9.noarch.rpm
     repoid: rhel-9-for-s390x-appstream-rpms
-    size: 44211
-    checksum: sha256:3c57cee7cf3de7a79bef821448b01f48473d2fb9367509f57912a2f1ae7c3009
+    size: 44177
+    checksum: sha256:ebcb6c485673dc5ccbed0a5d5848f4bded673ecdb73c76adba64886ec1b7657b
     name: perl-Git
-    evr: 2.52.0-1.el9
-    sourcerpm: git-2.52.0-1.el9.src.rpm
+    evr: 2.52.1-1.el9_9
+    sourcerpm: git-2.52.1-1.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/p/perl-HTTP-Tiny-0.076-462.el9.noarch.rpm
     repoid: rhel-9-for-s390x-appstream-rpms
     size: 58720
@@ -3117,27 +3117,27 @@ arches:
     name: gcc
     evr: 11.5.0-17.el9_9
     sourcerpm: gcc-11.5.0-17.el9_9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/g/git-2.52.0-1.el9.x86_64.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/g/git-2.52.1-1.el9_9.x86_64.rpm
     repoid: rhel-9-for-x86_64-appstream-rpms
-    size: 46071
-    checksum: sha256:be1c2f855001bf01cb5c5b0ff59d8943ddc4c4eedbbbddd68474d2aa6e11395c
+    size: 46076
+    checksum: sha256:e1940c61b344e07eb358d001553551d91f6ac97b1c07fed8f0d3ab3b5d93e42e
     name: git
-    evr: 2.52.0-1.el9
-    sourcerpm: git-2.52.0-1.el9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/g/git-core-2.52.0-1.el9.x86_64.rpm
+    evr: 2.52.1-1.el9_9
+    sourcerpm: git-2.52.1-1.el9_9.src.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/g/git-core-2.52.1-1.el9_9.x86_64.rpm
     repoid: rhel-9-for-x86_64-appstream-rpms
-    size: 5293286
-    checksum: sha256:6264aa556d583604f34def3674f5830a70cfee0aac283719e4df295db38acb53
+    size: 5296855
+    checksum: sha256:6ba3fae1010b62fd3f59bbc143dc9eac4b42a000747419090222c793bb71489f
     name: git-core
-    evr: 2.52.0-1.el9
-    sourcerpm: git-2.52.0-1.el9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/g/git-core-doc-2.52.0-1.el9.noarch.rpm
+    evr: 2.52.1-1.el9_9
+    sourcerpm: git-2.52.1-1.el9_9.src.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/g/git-core-doc-2.52.1-1.el9_9.noarch.rpm
     repoid: rhel-9-for-x86_64-appstream-rpms
-    size: 3300095
-    checksum: sha256:cf375cd9a48d244df37bb0c9ff58aa3c6f3d21d7446cc0cf902c9659fecf8343
+    size: 3303063
+    checksum: sha256:1a743a99587b5a978c9371331789ec1d538a7f24c22c2b21d14414681768affe
     name: git-core-doc
-    evr: 2.52.0-1.el9
-    sourcerpm: git-2.52.0-1.el9.src.rpm
+    evr: 2.52.1-1.el9_9
+    sourcerpm: git-2.52.1-1.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/g/glibc-devel-2.34-290.el9_9.x86_64.rpm
     repoid: rhel-9-for-x86_64-appstream-rpms
     size: 47017
@@ -3355,13 +3355,13 @@ arches:
     name: perl-Getopt-Std
     evr: 1.12-484.el9_8
     sourcerpm: perl-5.32.1-484.el9_8.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/p/perl-Git-2.52.0-1.el9.noarch.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/p/perl-Git-2.52.1-1.el9_9.noarch.rpm
     repoid: rhel-9-for-x86_64-appstream-rpms
-    size: 44211
-    checksum: sha256:3c57cee7cf3de7a79bef821448b01f48473d2fb9367509f57912a2f1ae7c3009
+    size: 44177
+    checksum: sha256:ebcb6c485673dc5ccbed0a5d5848f4bded673ecdb73c76adba64886ec1b7657b
     name: perl-Git
-    evr: 2.52.0-1.el9
-    sourcerpm: git-2.52.0-1.el9.src.rpm
+    evr: 2.52.1-1.el9_9
+    sourcerpm: git-2.52.1-1.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/p/perl-HTTP-Tiny-0.076-462.el9.noarch.rpm
     repoid: rhel-9-for-x86_64-appstream-rpms
     size: 58720
