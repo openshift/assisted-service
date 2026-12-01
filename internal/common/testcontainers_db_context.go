@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/docker/go-connections/nat"
 	"github.com/pkg/errors"
 	testcontainers "github.com/testcontainers/testcontainers-go"
 )
@@ -41,17 +40,13 @@ func (c *TestContainersDBContext) Teardown() {
 
 func (c *TestContainersDBContext) GetHostPort() (string, string) {
 	host := "127.0.0.1"
-	port, err := nat.NewPort("tcp", dbDefaultPort)
-	if err != nil {
-		log.Fatalf("unable to create port for %s due to error %s", dbDefaultPort, err)
-	}
-	var mappedPort nat.Port
 	if c.dbContainer != nil {
-		mappedPort, err = c.dbContainer.MappedPort(c.ctx, port)
+		mappedPort, err := c.dbContainer.MappedPort(c.ctx, fmt.Sprintf("%s/tcp", dbDefaultPort))
 		if err != nil {
 			log.Fatalf("unable to determine mapped port for %s/tcp: %s", dbDefaultPort, err)
 			return "", ""
 		}
+		return host, mappedPort.Port()
 	}
-	return host, mappedPort.Port()
+	return host, ""
 }
