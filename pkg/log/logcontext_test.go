@@ -37,7 +37,7 @@ var testUser = AuthPayload{
 }
 
 var authenticator = func(name string, _ string, authenticate security.TokenAuthentication) runtime.Authenticator {
-	return security.HttpAuthenticator(func(r *http.Request) (bool, interface{}, error) {
+	return security.HTTPAuthenticator(func(r *http.Request) (bool, interface{}, error) {
 		return true, &testUser, nil
 	})
 }
