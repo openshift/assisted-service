@@ -524,19 +524,21 @@ func (b *bareMetalInventory) V2GetClusterDefaultConfig(_ context.Context, _ inst
 		{Cidr: models.Subnet(b.Config.DefaultServiceNetworkCidr)},
 	}
 
+	// IPv6 is the default primary for dual-stack networks. Clients can request
+	// IPv4-primary by sending IPv4 first in the network lists.
 	body.ClusterNetworksDualstack = []*models.ClusterNetwork{
-		{
-			Cidr:       models.Subnet(b.Config.DefaultClusterNetworkCidr),
-			HostPrefix: b.Config.DefaultClusterNetworkHostPrefix,
-		},
 		{
 			Cidr:       models.Subnet(b.Config.DefaultClusterNetworkCidrIPv6),
 			HostPrefix: b.Config.DefaultClusterNetworkHostPrefixIPv6,
 		},
+		{
+			Cidr:       models.Subnet(b.Config.DefaultClusterNetworkCidr),
+			HostPrefix: b.Config.DefaultClusterNetworkHostPrefix,
+		},
 	}
 	body.ServiceNetworksDualstack = []*models.ServiceNetwork{
-		{Cidr: models.Subnet(b.Config.DefaultServiceNetworkCidr)},
 		{Cidr: models.Subnet(b.Config.DefaultServiceNetworkCidrIPv6)},
+		{Cidr: models.Subnet(b.Config.DefaultServiceNetworkCidr)},
 	}
 
 	body.ForbiddenHostnames = append(body.ForbiddenHostnames, hostutil.ForbiddenHostnames...)
