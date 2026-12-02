@@ -58,7 +58,7 @@ func (a *NoneAuthenticator) AuthWatcherAuth(_ string) (interface{}, error) {
 
 func (a *NoneAuthenticator) CreateAuthenticator() func(_, _ string, authenticate security.TokenAuthentication) runtime.Authenticator {
 	return func(_ string, _ string, authenticate security.TokenAuthentication) runtime.Authenticator {
-		return security.HttpAuthenticator(func(_ *http.Request) (bool, interface{}, error) {
+		return security.HTTPAuthenticator(func(_ *http.Request) (bool, interface{}, error) {
 			p, _ := authenticate("")
 			return true, p, nil
 		})
