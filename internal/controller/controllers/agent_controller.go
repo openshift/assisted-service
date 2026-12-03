@@ -1677,6 +1677,7 @@ func (r *AgentReconciler) updateInventoryAndLabels(log logrus.FieldLogger, ctx c
 			disks[i].Path = d.Path
 			disks[i].Hctl = d.Hctl
 			disks[i].ByPath = d.ByPath
+			disks[i].ByPaths = d.ByPaths
 			disks[i].Model = d.Model
 			disks[i].Wwn = d.Wwn
 			disks[i].Serial = d.Serial

@@ -344,6 +344,10 @@ spec:
                           type: string
                         byPath:
                           type: string
+                        byPaths:
+                          items:
+                            type: string
+                          type: array
                         driveType:
                           type: string
                         hctl:

@@ -27,6 +27,9 @@ type Disk struct {
 	// by-path is the shortest physical path to the device
 	ByPath string `json:"by_path,omitempty"`
 
+	// All by-path links that resolve to the device
+	ByPaths []string `json:"by_paths"`
+
 	// drive type
 	DriveType DriveType `json:"drive_type,omitempty"`
 

@@ -7867,6 +7867,13 @@ func init() {
           "description": "by-path is the shortest physical path to the device",
           "type": "string"
         },
+        "by_paths": {
+          "description": "All by-path links that resolve to the device",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "drive_type": {
           "$ref": "#/definitions/drive_type"
         },
@@ -19769,6 +19776,13 @@ func init() {
         "by_path": {
           "description": "by-path is the shortest physical path to the device",
           "type": "string"
+        },
+        "by_paths": {
+          "description": "All by-path links that resolve to the device",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "drive_type": {
           "$ref": "#/definitions/drive_type"
