@@ -1094,6 +1094,26 @@ var _ = Describe("bmac reconcile", func() {
 				Expect(updatedAgent.Spec.InstallationDiskID).To(Equal("1"))
 			})
 
+			It("should match a secondary by-path alias in RootDeviceHints", func() {
+				const alias = "/dev/disk/by-path/pci-0000:03:00.0-scsi-0:2:0:0-alias"
+				updatedAgent := &v1beta1.Agent{}
+				Expect(c.Get(ctx, types.NamespacedName{Name: agent.Name, Namespace: agent.Namespace}, updatedAgent)).To(BeNil())
+				updatedAgent.Status.Inventory.Disks[0].ByPaths = []string{updatedAgent.Status.Inventory.Disks[0].ByPath, alias}
+				Expect(c.Update(ctx, updatedAgent)).To(BeNil())
+
+				updatedHost := &bmh_v1alpha1.BareMetalHost{}
+				Expect(c.Get(ctx, types.NamespacedName{Name: host.Name, Namespace: testNamespace}, updatedHost)).To(BeNil())
+				updatedHost.Spec.RootDeviceHints.DeviceName = alias
+				updatedHost.Spec.RootDeviceHints.MinSizeGigabytes = 110
+				Expect(c.Update(ctx, updatedHost)).To(BeNil())
+
+				result, err := bmhr.Reconcile(ctx, newBMHRequest(host))
+				Expect(err).To(BeNil())
+				Expect(result).To(Equal(ctrl.Result{}))
+				Expect(c.Get(ctx, types.NamespacedName{Name: agent.Name, Namespace: agent.Namespace}, updatedAgent)).To(BeNil())
+				Expect(updatedAgent.Spec.InstallationDiskID).To(Equal("1"))
+			})
+
 			It("should set the InstallationDiskID to multipath if the wwn RootDeviceHints were provided and match", func() {
 				priorAgent := &v1beta1.Agent{}
 				Expect(c.Get(ctx, types.NamespacedName{Name: agent.Name, Namespace: agent.Namespace}, priorAgent)).To(BeNil())

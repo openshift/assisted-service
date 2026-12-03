@@ -141,6 +141,7 @@ type HostDisk struct {
 	Path                    string                      `json:"path,omitempty"`
 	Hctl                    string                      `json:"hctl,omitempty"`
 	ByPath                  string                      `json:"byPath,omitempty"`
+	ByPaths                 []string                    `json:"byPaths,omitempty"`
 	ByID                    string                      `json:"byID,omitempty"`
 	Model                   string                      `json:"model,omitempty"`
 	Wwn                     string                      `json:"wwn,omitempty"`

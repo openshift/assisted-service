@@ -6488,6 +6488,11 @@ definitions:
       by_path:
         type: string
         description: by-path is the shortest physical path to the device
+      by_paths:
+        type: array
+        items:
+          type: string
+        description: All by-path links that resolve to the device
       by_id:
         type: string
         description: by-id is the World Wide Number of the device which guaranteed to be unique for every storage device
