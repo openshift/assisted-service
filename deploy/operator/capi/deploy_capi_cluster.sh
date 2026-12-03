@@ -89,11 +89,32 @@ if [ "${DISCONNECTED}" = "true" ]; then
       export PROVIDER_IMAGE="${PROVIDER_LOCAL_IMAGE}"
     fi
   
-    # [TEMP]. mirrored release image and CAPI operator image in that release image to local mirror registry until 
-    # https://github.com/openshift/hypershift/blob/825484eb33d14b4ab849b428d134582320655fcf/support/backwardcompat/backwardcompat.go#L42 is removed
-    # This requires oc mirror v2 which copies the images along with its digest and the digest is needed because hypershift hard-coded these images
-    RELEASE_IMAGE_HCP_OVERRIDE="${RELEASE_IMAGE_HCP_OVERRIDE:-quay.io/openshift-release-dev/ocp-release@sha256:7f183e9b5610a2c9f9aabfd5906b418adfbe659f441b019933426a19bf6a5962}"
-    CAPI_IMAGE="${CAPI_IMAGE:-quay.io/openshift-release-dev/ocp-v4.0-art-dev@sha256:b573d5ddf848eca57fae686f6ca2297b2424b8431bbcb08d3e2cdb19fe1a146a}"
+    # Dynamically resolve the CAPI core controller image from the actual
+    # test payload. HyperShift uses a backward-compatible pinned CAPI
+    # image for payloads < 4.21.0 (backwardcompat.go); for >= 4.21.0
+    # it uses the payload's own cluster-capi-controllers image.
+    #
+    # The backward-compat pinned image comes from this OCP 4.22 release
+    # (see hypershift/support/backwardcompat/backwardcompat.go source comment):
+    BACKWARD_COMPAT_RELEASE="quay.io/openshift-release-dev/ocp-release@sha256:1dbbdfdde4bb3f3ed4bca965e810a2990a3913990fb4a57072764b771f604554"
+
+    if [[ -z "${RELEASE_IMAGE_HCP_OVERRIDE:-}" ]]; then
+      RELEASE_IMAGE="${ASSISTED_OPENSHIFT_INSTALL_RELEASE_IMAGE}"
+      PAYLOAD_VERSION=$(oc adm release info "${RELEASE_IMAGE}" -o jsonpath='{.metadata.version}')
+
+      if printf '%s\n' "4.21.0" "${PAYLOAD_VERSION}" | sort -V | head -1 | grep -qx "4.21.0"; then
+        # Payload >= 4.21.0 — HyperShift uses the payload's own CAPI image
+        RELEASE_IMAGE_HCP_OVERRIDE="${RELEASE_IMAGE}"
+      else
+        # Payload < 4.21.0 — HyperShift uses the backward-compat pinned release
+        RELEASE_IMAGE_HCP_OVERRIDE="${BACKWARD_COMPAT_RELEASE}"
+      fi
+    fi
+
+    if [[ -z "${CAPI_IMAGE:-}" ]]; then
+      CAPI_IMAGE="$(oc adm release info "${RELEASE_IMAGE_HCP_OVERRIDE}" --image-for=cluster-capi-controllers)"
+    fi
+
     cat << EOM > isc.yaml
 kind: ImageSetConfiguration
 apiVersion: mirror.openshift.io/v2alpha1
@@ -102,7 +123,10 @@ mirror:
   - name: ${RELEASE_IMAGE_HCP_OVERRIDE}
   - name: ${CAPI_IMAGE}
 EOM
-run_mirror_command_with_retry oc-mirror --config isc.yaml --authfile "${PULL_SECRET_FILE}" --workspace "file://${PWD}/mirror" docker://"${OCP_MIRROR_REGISTRY}" --v2
+    run_mirror_command_with_retry oc-mirror --config isc.yaml \
+      --authfile "${AUTHFILE}" \
+      --workspace "file://${PWD}/mirror" \
+      docker://"${OCP_MIRROR_REGISTRY}" --v2
 
     # 4. ImageDigestMirrorSet for local mirror registry (prerequisite is the openshift release is mirrored to the local
     # registry). Note that older versions of OpenShift, before OpenShift 4.14, don't support this ImageDigestMirrorSet
