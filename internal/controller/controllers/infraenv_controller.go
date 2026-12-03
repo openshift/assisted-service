@@ -339,8 +339,12 @@ func (r *InfraEnvReconciler) processNMStateConfig(ctx context.Context, log logru
 	}
 
 	nmStateConfigs := &aiv1beta1.NMStateConfigList{}
+	// Preserve the existing cluster-wide lookup; InfraEnv selectors can match NMStateConfigs across namespaces.
 	if err = r.List(ctx, nmStateConfigs, &client.ListOptions{LabelSelector: selector}); err != nil {
 		return staticNetworkConfig, errors.Wrapf(err, "failed to list nmstate configs for InfraEnv %v", infraEnv)
+	}
+	if len(nmStateConfigs.Items) == 0 {
+		log.Warnf("no NMStateConfigs found matching selector %s for InfraEnv %s/%s", selector, infraEnv.Namespace, infraEnv.Name)
 	}
 
 	for _, nmStateConfig := range nmStateConfigs.Items {
@@ -914,39 +918,41 @@ func imageBeingCreated(err error) bool {
 	return IsHTTPError(err, http.StatusConflict)
 }
 
-func (r *InfraEnvReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	mapNMStateConfigToInfraEnv := func(ctx context.Context, a client.Object) []reconcile.Request {
-		log := logutil.FromContext(ctx, r.Log).WithFields(
-			logrus.Fields{
-				"nmstate_config":           a.GetName(),
-				"nmstate_config_namespace": a.GetNamespace(),
-			})
-		infraEnvs := &aiv1beta1.InfraEnvList{}
-		if len(a.GetLabels()) == 0 {
-			log.Debugf("NMState config: %s has no labels", a.GetName())
-			return []reconcile.Request{}
+func (r *InfraEnvReconciler) mapNMStateConfigToInfraEnv(ctx context.Context, nmStateConfig client.Object) []reconcile.Request {
+	log := logutil.FromContext(ctx, r.Log).WithFields(
+		logrus.Fields{
+			"nmstate_config":           nmStateConfig.GetName(),
+			"nmstate_config_namespace": nmStateConfig.GetNamespace(),
+		})
+	infraEnvs := &aiv1beta1.InfraEnvList{}
+	// Search all namespaces to match the cluster-wide NMStateConfig lookup above.
+	if err := r.List(ctx, infraEnvs); err != nil {
+		log.WithError(err).Debug("failed to list InfraEnvs")
+		return []reconcile.Request{}
+	}
+
+	reply := make([]reconcile.Request, 0, len(infraEnvs.Items))
+	nmStateConfigLabels := labels.Set(nmStateConfig.GetLabels())
+	for _, infraEnv := range infraEnvs.Items {
+		selector, err := metav1.LabelSelectorAsSelector(&infraEnv.Spec.NMStateConfigLabelSelector)
+		if err != nil {
+			log.WithError(err).Warnf("failed to parse NMStateConfig label selector for InfraEnv %s/%s", infraEnv.Namespace, infraEnv.Name)
+			continue
 		}
-		if err := r.List(ctx, infraEnvs, client.InNamespace(a.GetNamespace())); err != nil {
-			log.Debugf("failed to list InfraEnvs")
-			return []reconcile.Request{}
+		if selector.Empty() || !selector.Matches(nmStateConfigLabels) {
+			continue
 		}
 
-		reply := make([]reconcile.Request, 0, len(infraEnvs.Items))
-		for labelName, labelValue := range a.GetLabels() {
-			log.Debugf("Detected NMState config with label name: %s with value %s, about to search for a matching InfraEnv",
-				labelName, labelValue)
-			for _, infraEnv := range infraEnvs.Items {
-				if infraEnv.Spec.NMStateConfigLabelSelector.MatchLabels[labelName] == labelValue {
-					log.Debugf("Detected NMState config for InfraEnv: %s in namespace: %s", infraEnv.Name, infraEnv.Namespace)
-					reply = append(reply, reconcile.Request{NamespacedName: types.NamespacedName{
-						Namespace: infraEnv.Namespace,
-						Name:      infraEnv.Name,
-					}})
-				}
-			}
-		}
-		return reply
+		log.Debugf("Detected NMState config for InfraEnv: %s in namespace: %s", infraEnv.Name, infraEnv.Namespace)
+		reply = append(reply, reconcile.Request{NamespacedName: types.NamespacedName{
+			Namespace: infraEnv.Namespace,
+			Name:      infraEnv.Name,
+		}})
 	}
+	return reply
+}
+
+func (r *InfraEnvReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 	mapClusterDeploymentToInfraEnv := func(ctx context.Context, clusterDeployment client.Object) []reconcile.Request {
 		log := logutil.FromContext(ctx, r.Log).WithFields(
@@ -1001,7 +1007,7 @@ func (r *InfraEnvReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	infraEnvUpdates := r.CRDEventsHandler.GetInfraEnvUpdates()
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&aiv1beta1.InfraEnv{}).
-		Watches(&aiv1beta1.NMStateConfig{}, handler.EnqueueRequestsFromMapFunc(mapNMStateConfigToInfraEnv)).
+		Watches(&aiv1beta1.NMStateConfig{}, handler.EnqueueRequestsFromMapFunc(r.mapNMStateConfigToInfraEnv)).
 		Watches(&hivev1.ClusterDeployment{}, handler.EnqueueRequestsFromMapFunc(mapClusterDeploymentToInfraEnv)).
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(mapPullSecretToInfraEnv)).
 		WatchesRawSource(source.Channel(infraEnvUpdates, &handler.EnqueueRequestForObject{})).
