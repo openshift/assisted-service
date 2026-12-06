@@ -132,13 +132,8 @@ type VSphereClusterDeprovision struct {
 	// CertificatesSecretRef refers to a secret that contains the vSphere CA certificates
 	// necessary for communicating with the VCenter.
 	CertificatesSecretRef corev1.LocalObjectReference `json:"certificatesSecretRef"`
-	// DeprecatedVCenter is the vSphere vCenter hostname.
-	// Deprecated: use VCenters instead.
-	// +optional
-	DeprecatedVCenter string `json:"vCenter,omitempty"`
-	// VCenters are potentially multiple vCenter hostnames. Prefer this field over VCenter.
-	// +optional
-	VCenters []string `json:"vCenters,omitempty"`
+	// VCenter is the vSphere vCenter hostname.
+	VCenter string `json:"vCenter"`
 }
 
 // IBMClusterDeprovision contains IBM Cloud specific configuration for a ClusterDeprovision

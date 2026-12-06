@@ -7,9 +7,9 @@ toolchain go1.26.7
 require (
 	github.com/openshift/assisted-service/models v0.0.0
 	github.com/openshift/custom-resource-status v1.1.3-0.20220503160415-f2fdb4999d87
-	github.com/openshift/hive/apis v0.0.0-20261205131929-b8355d65d78b
-	k8s.io/api v0.37.3
-	k8s.io/apimachinery v0.37.3
+	github.com/openshift/hive/apis v0.0.0-20260415205034-aa1db747a6ba
+	k8s.io/api v0.36.2
+	k8s.io/apimachinery v0.36.2
 	sigs.k8s.io/yaml v1.6.0
 )
 
@@ -47,7 +47,6 @@ require (
 	github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee // indirect
 	github.com/oklog/ulid/v2 v2.1.1 // indirect
 	github.com/openshift/api v0.0.0-20260829233811-31af9f93e31e // indirect
-	github.com/openshift/installer v1.5.0-rc-2 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.4 // indirect
