@@ -72,7 +72,7 @@ var testOsImagesByArch = map[string]map[string][]testOsImage{
 		"4.23": {
 			{
 				Version: "9.8.20261108-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/pre-release/4.23.0-ec.3/rhcos-4.23.0-ec.3-aarch64-live-iso.aarch64.iso",
+				URL:     "https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/pre-release/4.23.0-rc.0/rhcos-4.23.0-rc.0-aarch64-live-iso.aarch64.iso",
 			},
 		},
 		"5.0": {
@@ -166,7 +166,7 @@ var testOsImagesByArch = map[string]map[string][]testOsImage{
 		"4.23": {
 			{
 				Version: "9.8.20261108-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/ppc64le/dependencies/rhcos/pre-release/4.23.0-ec.3/rhcos-4.23.0-ec.3-ppc64le-live-iso.ppc64le.iso",
+				URL:     "https://mirror.openshift.com/pub/openshift-v4/ppc64le/dependencies/rhcos/pre-release/4.23.0-rc.0/rhcos-4.23.0-rc.0-ppc64le-live-iso.ppc64le.iso",
 			},
 		},
 		"5.0": {
@@ -260,7 +260,7 @@ var testOsImagesByArch = map[string]map[string][]testOsImage{
 		"4.23": {
 			{
 				Version: "9.8.20261108-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/pre-release/4.23.0-ec.3/rhcos-4.23.0-ec.3-s390x-live-iso.s390x.iso",
+				URL:     "https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/pre-release/4.23.0-rc.0/rhcos-4.23.0-rc.0-s390x-live-iso.s390x.iso",
 			},
 		},
 		"5.0": {
@@ -366,7 +366,7 @@ var testOsImagesByArch = map[string]map[string][]testOsImage{
 		"4.23": {
 			{
 				Version: "9.8.20261108-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/pre-release/4.23.0-ec.3/rhcos-4.23.0-ec.3-x86_64-live-iso.x86_64.iso",
+				URL:     "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/pre-release/4.23.0-rc.0/rhcos-4.23.0-rc.0-x86_64-live-iso.x86_64.iso",
 			},
 		},
 		"5.0": {
@@ -445,8 +445,8 @@ var testReleaseImagesByArch = map[string]map[string]testReleaseImage{
 			URL:     "quay.io/openshift-release-dev/ocp-release:4.22.24-aarch64",
 		},
 		"4.23": {
-			Version: "4.23.0-ec.3",
-			URL:     "quay.io/openshift-release-dev/ocp-release:4.23.0-ec.3-aarch64",
+			Version: "4.23.0-rc.0",
+			URL:     "quay.io/openshift-release-dev/ocp-release:4.23.0-rc.0-aarch64",
 		},
 		"5.0": {
 			Version: "5.0.3",
@@ -499,8 +499,8 @@ var testReleaseImagesByArch = map[string]map[string]testReleaseImage{
 			URL:     "quay.io/openshift-release-dev/ocp-release:4.22.24-multi",
 		},
 		"4.23": {
-			Version: "4.23.0-ec.3-multi",
-			URL:     "quay.io/openshift-release-dev/ocp-release:4.23.0-ec.3-multi",
+			Version: "4.23.0-rc.0-multi",
+			URL:     "quay.io/openshift-release-dev/ocp-release:4.23.0-rc.0-multi",
 		},
 		"5.0": {
 			Version: "5.0.3-multi",
@@ -561,8 +561,8 @@ var testReleaseImagesByArch = map[string]map[string]testReleaseImage{
 			URL:     "quay.io/openshift-release-dev/ocp-release:4.22.24-x86_64",
 		},
 		"4.23": {
-			Version: "4.23.0-ec.3",
-			URL:     "quay.io/openshift-release-dev/ocp-release:4.23.0-ec.3-x86_64",
+			Version: "4.23.0-rc.0",
+			URL:     "quay.io/openshift-release-dev/ocp-release:4.23.0-rc.0-x86_64",
 		},
 		"5.0": {
 			Version: "5.0.3",
