@@ -230,7 +230,7 @@ type bareMetalInventory struct {
 	gcConfig                      garbagecollector.Config
 	providerRegistry              registry.ProviderRegistry
 	insecureIPXEURLs              bool
-	installerInvoker              string
+	ephemeralService              bool
 	disconnectedIgnitionGenerator *ignition.DisconnectedIgnitionGenerator
 }
 
@@ -265,7 +265,7 @@ func NewBareMetalInventory(
 	gcConfig garbagecollector.Config,
 	providerRegistry registry.ProviderRegistry,
 	insecureIPXEURLs bool,
-	installerInvoker string,
+	ephemeralService bool,
 	oveIgnitionGenerator *ignition.DisconnectedIgnitionGenerator,
 ) *bareMetalInventory {
 	return &bareMetalInventory{
@@ -299,7 +299,7 @@ func NewBareMetalInventory(
 		gcConfig:                      gcConfig,
 		providerRegistry:              providerRegistry,
 		insecureIPXEURLs:              insecureIPXEURLs,
-		installerInvoker:              installerInvoker,
+		ephemeralService:              ephemeralService,
 		disconnectedIgnitionGenerator: oveIgnitionGenerator,
 	}
 }
@@ -616,7 +616,7 @@ func (b *bareMetalInventory) validateOsImageForCluster(openshiftVersion, cpuArch
 	if !b.EnableImageService {
 		return nil
 	}
-	osImage, err := b.osImages.GetOsImage(openshiftVersion, cpuArchitecture, osStream)
+	osImage, err := b.osImages.GetOsImage(openshiftVersion, cpuArchitecture, osStream, "")
 	if err != nil || osImage.URL == nil {
 		return errors.Errorf("No OS images are available for version (%s), CPU architecture (%s) and os stream (%s)", openshiftVersion, cpuArchitecture, osStream)
 	}
@@ -1302,7 +1302,7 @@ func (b *bareMetalInventory) updateExternalImageInfo(ctx context.Context, infraE
 	updates["type"] = imageType
 	infraEnv.Type = common.ImageTypePtr(imageType)
 
-	osImage, err := b.osImages.GetOsImageOrLatest(infraEnv.OpenshiftVersion, infraEnv.CPUArchitecture, infraEnv.OsStream)
+	osImage, err := b.osImages.GetOsImageOrLatest(infraEnv.OpenshiftVersion, infraEnv.CPUArchitecture, infraEnv.OsStream, string(common.ImageTypeValue(infraEnv.Type)))
 	if err != nil {
 		return common.NewApiError(http.StatusBadRequest, err)
 	}
@@ -1633,7 +1633,7 @@ func (b *bareMetalInventory) validateReleaseImageForDay2HostInstall(ctx context.
 		cpuArch = infraEnv.CPUArchitecture
 	}
 
-	_, err = b.versionsHandler.GetReleaseImage(ctx, cluster.OpenshiftVersion, cpuArch, cluster.PullSecret)
+	_, err = b.versionsHandler.GetReleaseImageForCluster(ctx, cluster, cpuArch)
 	if err != nil {
 		// For imported clusters with no ImageSetRef, the release image may not be
 		// available. The install command can use the CoreOS image from the worker
@@ -1999,7 +1999,7 @@ func (b *bareMetalInventory) generateClusterInstallConfig(ctx context.Context, c
 		return errors.Wrapf(err, "failed to get install config for cluster %s", cluster.ID)
 	}
 
-	releaseImage, err := b.versionsHandler.GetReleaseImage(ctx, cluster.OpenshiftVersion, cluster.CPUArchitecture, cluster.PullSecret)
+	releaseImage, err := b.versionsHandler.GetReleaseImageForCluster(ctx, &cluster, cluster.CPUArchitecture)
 	if err != nil {
 		msg := fmt.Sprintf("failed to get OpenshiftVersion for cluster %s with openshift version %s", cluster.ID, cluster.OpenshiftVersion)
 		log.WithError(err).Error(msg)
@@ -2008,6 +2008,8 @@ func (b *bareMetalInventory) generateClusterInstallConfig(ctx context.Context, c
 
 	installerReleaseImageOverride := ""
 	if isBaremetalBinaryFromAnotherReleaseImageRequired(cluster.CPUArchitecture, cluster.OpenshiftVersion) {
+		// Intentionally look up by version/architecture rather than OcpReleaseImage:
+		// this override needs the default-arch release image, not the cluster's image.
 		defaultArchImage, err := b.versionsHandler.GetReleaseImage(ctx, cluster.OpenshiftVersion, common.DefaultCPUArchitecture, cluster.PullSecret)
 		if err != nil {
 			msg := fmt.Sprintf("failed to get image for installer image override "+
@@ -3712,8 +3714,20 @@ func (b *bareMetalInventory) listClustersInternal(ctx context.Context, params in
 		return nil, common.NewApiError(http.StatusInternalServerError, err)
 	}
 
+	// Memoize per-resource authorization decisions for the lifetime of this
+	// request so listing many clusters does not issue one AMS review per row.
+	ctx = auth.ContextWithAccessReviewCache(ctx)
+
 	// we need to fetch Hosts association to allow AfterFind hook to run
 	for _, c := range dbClusters {
+		allowed, err := b.authzHandler.HasAccessTo(ctx, c, auth.ReadAction)
+		if err != nil {
+			log.WithError(err).Errorf("Failed to authorize cluster %s for listing", c.ID)
+			return nil, common.NewApiError(http.StatusInternalServerError, err)
+		}
+		if !allowed {
+			continue
+		}
 		if !params.WithHosts {
 			c.Hosts = []*models.Host{}
 		}
@@ -4466,7 +4480,7 @@ func (b *bareMetalInventory) checkFileForDownload(ctx context.Context, clusterID
 	case constants.KubeadminPassword:
 		fallthrough
 	case constants.KubeconfigNoIngress:
-		err = clusterPkg.CanDownloadKubeconfigFiles(cluster, fileName, b.installerInvoker)
+		err = clusterPkg.CanDownloadKubeconfigFiles(cluster, fileName, b.ephemeralService)
 	case constants.ManifestFolder:
 		// do nothing. manifests can be downloaded at any given cluster state
 	default:
@@ -4549,7 +4563,7 @@ func (b *bareMetalInventory) GetCredentialsInternal(ctx context.Context, params 
 	var consoleURL string
 	if operatorscommon.HasOperator(cluster.Cluster.MonitoredOperators, operators.OperatorConsole.Name) {
 		// For the agent-installer, the console URL needs to be available prior to the finalizing stage
-		if b.installerInvoker != "agent-installer" && !b.clusterApi.IsOperatorAvailable(&cluster, operators.OperatorConsole.Name) {
+		if !b.ephemeralService && !b.clusterApi.IsOperatorAvailable(&cluster, operators.OperatorConsole.Name) {
 			err := errors.New("console-url isn't available yet, it will be once console operator is ready as part of cluster finalizing stage")
 			log.WithError(err).Error("Failed to validate if operator is available")
 			return nil, common.NewApiError(http.StatusConflict, err)
@@ -5124,7 +5138,19 @@ func (b *bareMetalInventory) ListInfraEnvsInternal(ctx context.Context, clusterI
 		return nil, err
 	}
 
+	// Memoize per-resource authorization decisions for the lifetime of this
+	// request so listing many infra-envs does not issue one AMS review per row.
+	ctx = auth.ContextWithAccessReviewCache(ctx)
+
 	for _, i := range dbInfraEnvs {
+		allowed, err := b.authzHandler.HasAccessTo(ctx, i, auth.ReadAction)
+		if err != nil {
+			log.WithError(err).Errorf("Failed to authorize infra-env %s for listing", i.ID)
+			return nil, err
+		}
+		if !allowed {
+			continue
+		}
 		infraEnvs = append(infraEnvs, &i.InfraEnv)
 	}
 	return infraEnvs, nil
@@ -5202,6 +5228,23 @@ func (b *bareMetalInventory) handlerClusterInfoOnRegisterInfraEnv(
 	return nil
 }
 
+func (b *bareMetalInventory) getInfraEnvRegistrationCluster(ctx context.Context, clusterID *strfmt.UUID) (*common.Cluster, error) {
+	if clusterID == nil {
+		return nil, nil
+	}
+	cluster, err := b.GetClusterInternal(ctx, installer.V2GetClusterParams{ClusterID: *clusterID})
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, common.NewApiError(http.StatusNotFound, errors.Errorf("Cluster ID %s does not exist", clusterID))
+		}
+		return nil, common.NewApiError(http.StatusInternalServerError, err)
+	}
+	if err = b.checkUpdateAccessToObj(ctx, cluster, "cluster", clusterID); err != nil {
+		return nil, err
+	}
+	return cluster, nil
+}
+
 func (b *bareMetalInventory) RegisterInfraEnvInternal(ctx context.Context, kubeKey *types.NamespacedName, mirrorRegistryConfiguration *common.MirrorRegistryConfiguration, params installer.RegisterInfraEnvParams) (*common.InfraEnv, error) {
 
 	var infraEnv common.InfraEnv
@@ -5222,24 +5265,31 @@ func (b *bareMetalInventory) RegisterInfraEnvInternal(ctx context.Context, kubeK
 	log.Infof("Register infraenv: %s with id %s", swag.StringValue(params.InfraenvCreateParams.Name), id)
 
 	var err error
+
+	// Unbound infra-env registration (late binding) stays restricted to callers
+	// holding the global cluster-creation right. Registration bound to a cluster is
+	// authorized against that cluster inside the transaction, so a delegated
+	// engineer can create an infra-env bound to a cluster they may edit without the
+	// global create right. See the cluster-draft-access-delegation enhancement.
+	if params.InfraenvCreateParams.ClusterID == nil {
+		var allowedToCreate bool
+		if allowedToCreate, err = b.authzHandler.AllowedToUseAssistedInstaller(ctx); err != nil {
+			return nil, common.NewApiError(http.StatusInternalServerError, err)
+		}
+		if !allowedToCreate {
+			return nil, common.NewInfraError(http.StatusForbidden,
+				errors.Errorf("User %s is not authorized to register an unbound infra-env", ocm.UserNameFromContext(ctx)))
+		}
+	}
+
 	err = b.db.Transaction(func(tx *gorm.DB) error {
 		params = b.setDefaultRegisterInfraEnvParams(ctx, params)
 
 		var cluster *common.Cluster
 		clusterId := params.InfraenvCreateParams.ClusterID
-		if clusterId != nil {
-			cluster, err = b.GetClusterInternal(ctx, installer.V2GetClusterParams{ClusterID: *clusterId})
-			if err != nil {
-				if errors.Is(err, gorm.ErrRecordNotFound) {
-					err = errors.Errorf("Cluster ID %s does not exist", clusterId.String())
-					return common.NewApiError(http.StatusNotFound, err)
-				}
-				return common.NewApiError(http.StatusInternalServerError, err)
-			}
-
-			if err = b.checkUpdateAccessToObj(ctx, cluster, "cluster", clusterId); err != nil {
-				return err
-			}
+		cluster, err = b.getInfraEnvRegistrationCluster(ctx, clusterId)
+		if err != nil {
+			return err
 		}
 
 		// The OpenShift installer validation code for the additional trust bundle
@@ -5264,7 +5314,7 @@ func (b *bareMetalInventory) RegisterInfraEnvInternal(ctx context.Context, kubeK
 			osStream = cluster.OsStream
 		}
 
-		openshiftVersion, err = b.getOsImageOpenshiftVersion(openshiftVersion, params.InfraenvCreateParams.CPUArchitecture, osStream)
+		openshiftVersion, err = b.getOsImageOpenshiftVersion(openshiftVersion, params.InfraenvCreateParams.CPUArchitecture, osStream, string(params.InfraenvCreateParams.ImageType))
 		if err != nil {
 			return common.NewApiError(http.StatusBadRequest, err)
 		}
@@ -5413,11 +5463,11 @@ func (b *bareMetalInventory) RegisterInfraEnvInternal(ctx context.Context, kubeK
 	return b.GetInfraEnvInternal(ctx, installer.GetInfraEnvParams{InfraEnvID: *infraEnv.ID})
 }
 
-func (b *bareMetalInventory) getOsImageOpenshiftVersion(openshiftVersion, cpuArch, osStream string) (string, error) {
+func (b *bareMetalInventory) getOsImageOpenshiftVersion(openshiftVersion, cpuArch, osStream, imageType string) (string, error) {
 	if !b.EnableImageService {
 		return openshiftVersion, nil
 	}
-	osImage, err := b.osImages.GetOsImageOrLatest(openshiftVersion, cpuArch, osStream)
+	osImage, err := b.osImages.GetOsImageOrLatest(openshiftVersion, cpuArch, osStream, imageType)
 	if err != nil {
 		return "", err
 	}
@@ -5706,7 +5756,7 @@ func (b *bareMetalInventory) UpdateInfraEnvInternal(ctx context.Context, params 
 			osStream = *params.InfraEnvUpdateParams.OsStream
 		}
 
-		_, err = b.getOsImageOpenshiftVersion(openshiftVersion, infraEnv.CPUArchitecture, osStream)
+		_, err = b.getOsImageOpenshiftVersion(openshiftVersion, infraEnv.CPUArchitecture, osStream, string(targetImageType))
 		if err != nil {
 			return common.NewApiError(http.StatusBadRequest, err)
 		}
@@ -5785,9 +5835,11 @@ func (b *bareMetalInventory) updateInfraEnvData(infraEnv *common.InfraEnv, param
 		return err
 	}
 
-	inputSSHKey := swag.StringValue(params.InfraEnvUpdateParams.SSHAuthorizedKey)
-	if inputSSHKey != "" && inputSSHKey != infraEnv.SSHAuthorizedKey {
-		updates["ssh_authorized_key"] = inputSSHKey
+	if params.InfraEnvUpdateParams.SSHAuthorizedKey != nil {
+		inputSSHKey := swag.StringValue(params.InfraEnvUpdateParams.SSHAuthorizedKey)
+		if inputSSHKey != infraEnv.SSHAuthorizedKey {
+			updates["ssh_authorized_key"] = inputSSHKey
+		}
 	}
 
 	inputVersion := swag.StringValue(params.InfraEnvUpdateParams.OpenshiftVersion)
@@ -6831,7 +6883,7 @@ func (b *bareMetalInventory) V2DownloadClusterCredentials(ctx context.Context, p
 			respBody, contentLength, err = b.v2DownloadClusterFilesInternal(ctx, fileName, params.ClusterID.String())
 		}
 
-		if err != nil && common.IsNotFoundError(err) && b.installerInvoker == "agent-installer" {
+		if err != nil && common.IsNotFoundError(err) && b.ephemeralService {
 			// For ABI, kubeconfig must be generated here for retrieval prior to cluster installation, only if file not found.
 			// Use a transaction with row-level locking to prevent concurrent generation attempts
 			if agentErr := b.generateAgentInstallerKubeconfigWithLock(ctx, params, fileName); agentErr != nil {
@@ -7345,8 +7397,14 @@ func (b *bareMetalInventory) getBoundClusterForUpdate(db *gorm.DB, infraEnv *com
 // users who are only allowed to read.
 func (b *bareMetalInventory) checkUpdateAccessToObj(ctx context.Context, obj interface{}, objType string, objId *strfmt.UUID) error {
 	canWrite, err1 := b.authzHandler.HasAccessTo(ctx, obj, auth.UpdateAction)
+	if err1 != nil {
+		return common.NewApiError(http.StatusInternalServerError, err1)
+	}
 	if !canWrite {
 		canRead, err2 := b.authzHandler.HasAccessTo(ctx, obj, auth.ReadAction)
+		if err2 != nil {
+			return common.NewApiError(http.StatusInternalServerError, err2)
+		}
 		if !canRead {
 			msg := "Object Not Found"
 			b.log.WithError(err2).Error(msg)

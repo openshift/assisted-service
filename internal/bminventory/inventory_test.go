@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,6 +30,7 @@ import (
 	"github.com/go-openapi/runtime/middleware"
 	"github.com/go-openapi/strfmt"
 	"github.com/go-openapi/swag"
+	"github.com/golang-jwt/jwt/v4"
 	"github.com/google/uuid"
 	"github.com/kelseyhightower/envconfig"
 	"github.com/lib/pq"
@@ -64,11 +66,13 @@ import (
 	"github.com/openshift/assisted-service/internal/provider/registry"
 	"github.com/openshift/assisted-service/internal/provider/vsphere"
 	"github.com/openshift/assisted-service/internal/stream"
+	"github.com/openshift/assisted-service/internal/system"
 	testutils "github.com/openshift/assisted-service/internal/testing"
 	"github.com/openshift/assisted-service/internal/usage"
 	"github.com/openshift/assisted-service/internal/versions"
 	"github.com/openshift/assisted-service/models"
 	"github.com/openshift/assisted-service/pkg/auth"
+	params "github.com/openshift/assisted-service/pkg/context"
 	"github.com/openshift/assisted-service/pkg/executer"
 	"github.com/openshift/assisted-service/pkg/filemiddleware"
 	"github.com/openshift/assisted-service/pkg/generator"
@@ -274,7 +278,7 @@ func mockClusterRegisterSteps(withReleaseImageURL bool) {
 		mockVersions.EXPECT().GetReleaseImage(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.ReleaseImage, nil).Times(1)
 	}
 
-	mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
+	mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
 	mockOperatorManager.EXPECT().GetSupportedOperatorsByType(models.OperatorTypeBuiltin).Return([]*models.MonitoredOperator{&common.TestDefaultConfig.MonitoredOperator}).Times(1)
 	mockProviderRegistry.EXPECT().SetPlatformUsages(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 }
@@ -320,7 +324,7 @@ func mockClusterRegisterSuccessWithVersion(cpuArchitecture, openshiftVersion str
 func createInstallConfigBuilder() installcfg_builder.InstallConfigBuilder {
 	log := common.GetTestLog().WithField("pkg", "installcfg")
 	mockMirrorRegistriesConfigBuilder = mirrorregistries.NewMockServiceMirrorRegistriesConfigBuilder(ctrl)
-	return installcfg_builder.NewInstallConfigBuilder(log, mockMirrorRegistriesConfigBuilder, registry.InitProviderRegistry(log))
+	return installcfg_builder.NewInstallConfigBuilder(log, mockMirrorRegistriesConfigBuilder, registry.InitProviderRegistry(log), system.NewLocalSystemInfo(), false)
 
 }
 
@@ -335,8 +339,8 @@ func mockClusterUpdateSuccess(times int, hosts int) {
 
 func mockInfraEnvRegisterSuccess() {
 
-	mockOSImages.EXPECT().GetOsImageOrLatest(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
-	mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+	mockOSImages.EXPECT().GetOsImageOrLatest(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+	mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
 	mockStaticNetworkConfig.EXPECT().FormatStaticNetworkConfigForDB(gomock.Any()).Return("", nil).Times(1)
 	mockSecretValidator.EXPECT().ValidatePullSecret(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
 	mockIgnitionBuilder.EXPECT().FormatDiscoveryIgnitionFile(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(discovery_ignition_3_1, nil).Times(1)
@@ -346,8 +350,8 @@ func mockInfraEnvRegisterSuccess() {
 
 func mockInfraEnvUpdateSuccess() {
 
-	mockOSImages.EXPECT().GetOsImageOrLatest(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
-	mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+	mockOSImages.EXPECT().GetOsImageOrLatest(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+	mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
 	mockIgnitionBuilder.EXPECT().FormatDiscoveryIgnitionFile(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(discovery_ignition_3_1, nil).Times(1)
 	mockEvents.EXPECT().SendInfraEnvEvent(gomock.Any(), eventstest.NewEventMatcher(
 		eventstest.WithNameMatcher(eventgen.ImageInfoUpdatedEventName))).AnyTimes()
@@ -471,7 +475,7 @@ func getDefaultClusterCreateParams() *models.ClusterCreateParams {
 
 func mockGenerateInstallConfigSuccess(mockGenerator *generator.MockInstallConfigGenerator, mockVersions *versions.MockHandler) {
 	if mockGenerator != nil {
-		mockVersions.EXPECT().GetReleaseImage(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.ReleaseImage, nil).Times(1)
+		mockVersions.EXPECT().GetReleaseImageForCluster(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.ReleaseImage, nil).Times(1)
 		mockGenerator.EXPECT().GenerateInstallConfig(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), false).Return(nil).Times(1)
 	}
 }
@@ -2225,7 +2229,7 @@ var _ = Describe("cluster", func() {
 
 			It("updates OS stream when the OS image exists for the cluster version and architecture", func() {
 				mockSuccess()
-				mockOSImages.EXPECT().GetOsImage(common.TestDefaultConfig.OpenShiftVersion, models.ClusterCPUArchitectureX8664, "rhel-9").Return(common.TestDefaultConfig.OsImage, nil).Times(1)
+				mockOSImages.EXPECT().GetOsImage(common.TestDefaultConfig.OpenShiftVersion, models.ClusterCPUArchitectureX8664, "rhel-9", "").Return(common.TestDefaultConfig.OsImage, nil).Times(1)
 				osStream := "rhel-9"
 				reply := bm.V2UpdateCluster(ctx, installer.V2UpdateClusterParams{
 					ClusterID: clusterID,
@@ -2241,7 +2245,7 @@ var _ = Describe("cluster", func() {
 			})
 
 			It("rejects OS stream update when no OS image exists", func() {
-				mockOSImages.EXPECT().GetOsImage(common.TestDefaultConfig.OpenShiftVersion, models.ClusterCPUArchitectureX8664, "rhel-9").Return(nil, errors.New("not found")).Times(1)
+				mockOSImages.EXPECT().GetOsImage(common.TestDefaultConfig.OpenShiftVersion, models.ClusterCPUArchitectureX8664, "rhel-9", "").Return(nil, errors.New("not found")).Times(1)
 				osStream := "rhel-9"
 				reply := bm.V2UpdateCluster(ctx, installer.V2UpdateClusterParams{
 					ClusterID: clusterID,
@@ -2255,7 +2259,7 @@ var _ = Describe("cluster", func() {
 			})
 
 			It("rejects OS stream update when the OS image has no URL", func() {
-				mockOSImages.EXPECT().GetOsImage(common.TestDefaultConfig.OpenShiftVersion, models.ClusterCPUArchitectureX8664, "rhel-9").Return(&models.OsImage{}, nil).Times(1)
+				mockOSImages.EXPECT().GetOsImage(common.TestDefaultConfig.OpenShiftVersion, models.ClusterCPUArchitectureX8664, "rhel-9", "").Return(&models.OsImage{}, nil).Times(1)
 				osStream := "rhel-9"
 				reply := bm.V2UpdateCluster(ctx, installer.V2UpdateClusterParams{
 					ClusterID: clusterID,
@@ -2885,7 +2889,7 @@ var _ = Describe("cluster", func() {
 				It("OLM invalid name", func() {
 					newOperatorName := "invalid-name"
 					mockVersions.EXPECT().GetReleaseImage(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.ReleaseImage, nil).Times(1)
-					mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
+					mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
 					mockOperatorManager.EXPECT().GetSupportedOperatorsByType(models.OperatorTypeBuiltin).Return([]*models.MonitoredOperator{&common.TestDefaultConfig.MonitoredOperator}).Times(1)
 					mockOperatorManager.EXPECT().GetOperatorByName(newOperatorName).Return(nil, errors.Errorf("error")).Times(1)
 
@@ -2901,7 +2905,7 @@ var _ = Describe("cluster", func() {
 
 				It("should return error when both cnv and lvm operator enabled", func() {
 					mockVersions.EXPECT().GetReleaseImage(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.ReleaseImage, nil).Times(1)
-					mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
+					mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
 					mockOperatorManager.EXPECT().GetSupportedOperatorsByType(models.OperatorTypeBuiltin).Return([]*models.MonitoredOperator{&common.TestDefaultConfig.MonitoredOperator}).Times(1)
 					mockOperatorManager.EXPECT().ResolveDependencies(gomock.Any(), gomock.Any()).
 						DoAndReturn(func(commonCluster *common.Cluster, operators []*models.MonitoredOperator) ([]*models.MonitoredOperator, error) {
@@ -5799,7 +5803,7 @@ var _ = Describe("cluster", func() {
 				URL: swag.String("quay.io/openshift-release-dev/ocp-release:4.6.16-aarch64"),
 			}
 			mockGetInstallConfigSuccess(mockInstallConfigBuilder)
-			mockVersions.EXPECT().GetReleaseImage(gomock.Any(), gomock.Any(), common.ARM64CPUArchitecture, gomock.Any()).Return(armRelease, nil).Times(1)
+			mockVersions.EXPECT().GetReleaseImageForCluster(gomock.Any(), gomock.Any(), common.ARM64CPUArchitecture).Return(armRelease, nil).Times(1)
 			mockVersions.EXPECT().GetReleaseImage(gomock.Any(), gomock.Any(), common.DefaultCPUArchitecture, gomock.Any()).Return(common.TestDefaultConfig.ReleaseImage, nil).Times(1)
 			mockGenerator.EXPECT().GenerateInstallConfig(gomock.Any(), gomock.Any(), gomock.Any(), *armRelease.URL, *common.TestDefaultConfig.ReleaseImage.URL, false).Return(nil).Times(1)
 
@@ -5861,7 +5865,7 @@ var _ = Describe("cluster", func() {
 				URL: swag.String("quay.io/openshift-release-dev/ocp-release:4.6.16-aarch64"),
 			}
 			mockGetInstallConfigSuccess(mockInstallConfigBuilder)
-			mockVersions.EXPECT().GetReleaseImage(gomock.Any(), gomock.Any(), common.ARM64CPUArchitecture, gomock.Any()).Return(armRelease, nil).Times(1)
+			mockVersions.EXPECT().GetReleaseImageForCluster(gomock.Any(), gomock.Any(), common.ARM64CPUArchitecture).Return(armRelease, nil).Times(1)
 			mockVersions.EXPECT().GetReleaseImage(gomock.Any(), gomock.Any(), common.DefaultCPUArchitecture, gomock.Any()).Return(nil, errors.Errorf("Dummy")).Times(1)
 
 			mockClusterPrepareForInstallationSuccess(mockClusterApi)
@@ -8829,8 +8833,12 @@ var _ = Describe("infraEnvs", func() {
 
 		BeforeEach(func() {
 			cfg := auth.GetConfigRHSSO()
-			bm.authHandler = auth.NewRHSSOAuthenticator(cfg, nil, common.GetTestLog().WithField("pkg", "auth"), db)
-			bm.authzHandler = auth.NewAuthzHandler(cfg, nil, common.GetTestLog().WithField("pkg", "auth"), db)
+			mockAuthz := ocm.NewMockOCMAuthorization(ctrl)
+			mockAuthz.EXPECT().AccessReview(gomock.Any(), userName1, ocm.AMSActionCreate, "", ocm.BareMetalClusterResource).
+				Return(true, nil).AnyTimes()
+			client := &ocm.Client{Authorization: mockAuthz, Cache: cache.New(time.Minute, time.Minute)}
+			bm.authHandler = auth.NewRHSSOAuthenticator(cfg, client, common.GetTestLog().WithField("pkg", "auth"), db)
+			bm.authzHandler = auth.NewAuthzHandler(cfg, client, common.GetTestLog().WithField("pkg", "auth"), db)
 
 			payload := &ocm.AuthPayload{Role: ocm.UserRole}
 			payload.Username = userName1
@@ -8893,8 +8901,12 @@ var _ = Describe("infraEnvs", func() {
 
 		BeforeEach(func() {
 			cfg := auth.GetConfigRHSSO()
-			bm.authHandler = auth.NewRHSSOAuthenticator(cfg, nil, common.GetTestLog().WithField("pkg", "auth"), db)
-			bm.authzHandler = auth.NewAuthzHandler(cfg, nil, common.GetTestLog().WithField("pkg", "auth"), db)
+			mockAuthz := ocm.NewMockOCMAuthorization(ctrl)
+			mockAuthz.EXPECT().AccessReview(gomock.Any(), userName1, ocm.AMSActionCreate, "", ocm.BareMetalClusterResource).
+				Return(true, nil).AnyTimes()
+			client := &ocm.Client{Authorization: mockAuthz, Cache: cache.New(time.Minute, time.Minute)}
+			bm.authHandler = auth.NewRHSSOAuthenticator(cfg, client, common.GetTestLog().WithField("pkg", "auth"), db)
+			bm.authzHandler = auth.NewAuthzHandler(cfg, client, common.GetTestLog().WithField("pkg", "auth"), db)
 
 			payload := &ocm.AuthPayload{Role: ocm.UserRole}
 			payload.Username = userName1
@@ -9283,10 +9295,10 @@ var _ = Describe("infraEnvs", func() {
 		})
 
 		It("No version specified", func() {
-			mockOSImages.EXPECT().GetOsImageOrLatest(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
+			mockOSImages.EXPECT().GetOsImageOrLatest(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
 			mockOSImages.EXPECT().GetOsImageOrLatest(
 				*common.TestDefaultConfig.OsImage.OpenshiftVersion,
-				*common.TestDefaultConfig.OsImage.CPUArchitecture, "").Return(common.TestDefaultConfig.OsImage, nil).Times(1)
+				*common.TestDefaultConfig.OsImage.CPUArchitecture, "", string(models.ImageTypeFullIso)).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
 			mockStaticNetworkConfig.EXPECT().FormatStaticNetworkConfigForDB(gomock.Any()).Return("", nil).Times(1)
 			mockSecretValidator.EXPECT().ValidatePullSecret(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
 			mockIgnitionBuilder.EXPECT().FormatDiscoveryIgnitionFile(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(discovery_ignition_3_1, nil).Times(1)
@@ -9414,8 +9426,8 @@ var _ = Describe("infraEnvs", func() {
 
 			cluster := createCluster(db, models.ClusterStatusInstallingPendingUserAction)
 
-			mockOSImages.EXPECT().GetOsImageOrLatest(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
-			mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+			mockOSImages.EXPECT().GetOsImageOrLatest(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+			mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
 			mockSecretValidator.EXPECT().ValidatePullSecret(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
 			mockIgnitionBuilder.EXPECT().FormatDiscoveryIgnitionFile(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(discovery_ignition_3_1, nil).Times(1)
 			mockEvents.EXPECT().SendInfraEnvEvent(gomock.Any(), eventstest.NewEventMatcher(
@@ -9450,7 +9462,7 @@ var _ = Describe("infraEnvs", func() {
 			largeDiscoveryIgnition := fmt.Sprintf(`{"ignition": {"version": "3.1.0"}, "storage": {"files": [{"path": "/tmp/example", "contents": {"source": "data:text/plain;base64,%s"}}]}}`, content)
 			override := `{"ignition": {"version": "3.1.0"}, "storage": {"files": [{"path": "/tmp/example", "contents": {"source": "data:text/plain;base64,aGVscGltdHJhcHBlZGluYXN3YWdnZXJzcGVj"}}]}}`
 
-			mockOSImages.EXPECT().GetOsImageOrLatest(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+			mockOSImages.EXPECT().GetOsImageOrLatest(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
 			mockStaticNetworkConfig.EXPECT().FormatStaticNetworkConfigForDB(gomock.Any()).Return("", nil).Times(1)
 			mockSecretValidator.EXPECT().ValidatePullSecret(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
 			mockIgnitionBuilder.EXPECT().FormatDiscoveryIgnitionFile(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(largeDiscoveryIgnition, nil).AnyTimes()
@@ -9670,15 +9682,19 @@ var _ = Describe("infraEnvs", func() {
 			bm = createInventory(db, Config{})
 			mockOcmAuthz = ocm.NewMockOCMAuthorization(ctrl)
 			mockOcmClient := &ocm.Client{Cache: cache.New(10*time.Minute, 30*time.Minute), Authorization: mockOcmAuthz}
+			mockOcmAuthz.EXPECT().AccessReview(gomock.Any(), userName2, ocm.AMSActionCreate, "", ocm.BareMetalClusterResource).
+				Return(true, nil).AnyTimes()
 			bm.authHandler = auth.NewRHSSOAuthenticator(cfg, mockOcmClient, common.GetTestLog().WithField("pkg", "auth"), db)
 			bm.authzHandler = auth.NewAuthzHandler(cfg, mockOcmClient, common.GetTestLog().WithField("pkg", "auth"), db)
-			payload = &ocm.AuthPayload{Role: ocm.UserRole}
+			payload = &ocm.AuthPayload{Role: ocm.UserRole, Organization: "org1"}
 
 			err := db.Create(&common.Cluster{
 				Cluster: models.Cluster{
-					ID:       &clusterID,
-					Kind:     swag.String(models.ClusterKindCluster),
-					UserName: userName1}}).Error
+					ID:                &clusterID,
+					Kind:              swag.String(models.ClusterKindCluster),
+					OrgID:             "org1",
+					AmsSubscriptionID: strfmt.UUID(uuid.NewString()),
+					UserName:          userName1}}).Error
 			Expect(err).ShouldNot(HaveOccurred())
 		})
 
@@ -10037,7 +10053,6 @@ var _ = Describe("infraEnvs", func() {
 					},
 				})
 				Expect(reply).To(BeAssignableToTypeOf(installer.NewUpdateInfraEnvCreated()))
-				var err error
 				i, err = bm.GetInfraEnvInternal(ctx, installer.GetInfraEnvParams{InfraEnvID: *i.ID})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(i.AdditionalNtpSources).ToNot(Equal(nil))
@@ -10054,7 +10069,6 @@ var _ = Describe("infraEnvs", func() {
 					},
 				})
 				Expect(reply).To(BeAssignableToTypeOf(installer.NewUpdateInfraEnvCreated()))
-				var err error
 				i, err = bm.GetInfraEnvInternal(ctx, installer.GetInfraEnvParams{InfraEnvID: *i.ID})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(i.IgnitionConfigOverride).To(Equal(override))
@@ -10070,7 +10084,6 @@ var _ = Describe("infraEnvs", func() {
 					},
 				})
 				Expect(reply).To(BeAssignableToTypeOf(installer.NewUpdateInfraEnvCreated()))
-				var err error
 				i, err = bm.GetInfraEnvInternal(ctx, installer.GetInfraEnvParams{InfraEnvID: *i.ID})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(i.OpenshiftVersion).To(HaveValue(Equal(updateOCPVersion)))
@@ -10086,13 +10099,11 @@ var _ = Describe("infraEnvs", func() {
 					},
 				})
 				Expect(reply).To(BeAssignableToTypeOf(installer.NewUpdateInfraEnvCreated()))
-				var err error
 				i, err = bm.GetInfraEnvInternal(ctx, installer.GetInfraEnvParams{InfraEnvID: *i.ID})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(i.OsStream).To(HaveValue(Equal(updateOsStream)))
 			})
 			It("Update Image type", func() {
-				var err error
 				mockInfraEnvUpdateSuccess()
 				err = db.Model(&common.InfraEnv{}).Where("id = ?", i.ID).Update("type", models.ImageTypeMinimalIso).Error
 				Expect(err).ToNot(HaveOccurred())
@@ -10108,9 +10119,8 @@ var _ = Describe("infraEnvs", func() {
 				Expect(common.ImageTypeValue(i.Type)).To(Equal(models.ImageTypeFullIso))
 			})
 			It("Update Image type on s390x architecture", func() {
-				var err error
-				mockOSImages.EXPECT().GetOsImageOrLatest(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
-				mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+				mockOSImages.EXPECT().GetOsImageOrLatest(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+				mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
 				mockEvents.EXPECT().SendInfraEnvEvent(gomock.Any(), eventstest.NewEventMatcher(
 					eventstest.WithNameMatcher(eventgen.ImageInfoUpdatedEventName))).AnyTimes()
 
@@ -10128,9 +10138,8 @@ var _ = Describe("infraEnvs", func() {
 				Expect(common.ImageTypeValue(i.Type)).To(Equal(models.ImageTypeFullIso))
 			})
 			It("Update Image type on s390x architecture to full - fail", func() {
-				var err error
-				mockOSImages.EXPECT().GetOsImageOrLatest(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
-				mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+				mockOSImages.EXPECT().GetOsImageOrLatest(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+				mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
 				mockEvents.EXPECT().SendInfraEnvEvent(gomock.Any(), eventstest.NewEventMatcher(
 					eventstest.WithNameMatcher(eventgen.ImageInfoUpdatedEventName))).AnyTimes()
 
@@ -10164,7 +10173,6 @@ var _ = Describe("infraEnvs", func() {
 				Expect(reply.(*common.ApiErrorResponse).Error()).To(Equal("cannot use Minimal ISO because it's not compatible with the s390x architecture on version 4.12 of OpenShift"))
 			})
 			It("Update Image type on ppc64le architecture", func() {
-				var err error
 				mockInfraEnvUpdateSuccess()
 
 				err = db.Model(&common.InfraEnv{}).Where("id = ?", i.ID).Update("type", models.ImageTypeMinimalIso).Error
@@ -10183,7 +10191,6 @@ var _ = Describe("infraEnvs", func() {
 				Expect(common.ImageTypeValue(i.Type)).To(Equal(models.ImageTypeMinimalIso))
 			})
 			It("Update additional trust bundle", func() {
-				var err error
 				mockInfraEnvUpdateSuccess()
 
 				err = db.Model(&common.InfraEnv{}).Where("id = ?", i.ID).Update("additional_trust_bundle", testCert).Error
@@ -10201,7 +10208,7 @@ var _ = Describe("infraEnvs", func() {
 				Expect(i.AdditionalTrustBundle).To(Equal(testCert2))
 			})
 			It("Update additional trust bundle - invalid", func() {
-				err := db.Model(&common.InfraEnv{}).Where("id = ?", i.ID).Update("additional_trust_bundle", testCert).Error
+				err = db.Model(&common.InfraEnv{}).Where("id = ?", i.ID).Update("additional_trust_bundle", testCert).Error
 				Expect(err).ToNot(HaveOccurred())
 				reply := bm.UpdateInfraEnv(ctx, installer.UpdateInfraEnvParams{
 					InfraEnvID: *i.ID,
@@ -10214,7 +10221,6 @@ var _ = Describe("infraEnvs", func() {
 				Expect(reply.(*common.ApiErrorResponse).StatusCode()).To(Equal(int32(http.StatusBadRequest)))
 			})
 			It("Update additional trust bundle - empty", func() {
-				var err error
 				mockInfraEnvUpdateSuccess()
 
 				err = db.Model(&common.InfraEnv{}).Where("id = ?", i.ID).Update("additional_trust_bundle", testCert).Error
@@ -10237,7 +10243,7 @@ var _ = Describe("infraEnvs", func() {
 				params := &models.InfraEnvUpdateParams{
 					AdditionalTrustBundle: swag.String(longString),
 				}
-				err := params.Validate(nil)
+				err = params.Validate(nil)
 				Expect(err.Error()).To(ContainSubstring("should be at most 65535 chars long"))
 			})
 			It("empty mac address is rejected", func() {
@@ -10245,12 +10251,11 @@ var _ = Describe("infraEnvs", func() {
 					LogicalNicName: "eth0",
 					MacAddress:     "",
 				}
-				err := item.Validate(nil)
+				err = item.Validate(nil)
 				Expect(err).To(HaveOccurred())
 				Expect(err.Error()).To(ContainSubstring("mac_address"))
 			})
 			It("updates proxy when http and https are the same", func() {
-				var err error
 				mockInfraEnvUpdateSuccess()
 				proxyURL := "http://[1001:db9::1]:3129"
 				noProxy := ".test-infra-cluster-b0cea5e8.redhat.com,1001:db9::/120,2002:db8::/53,2003:db8::/112"
@@ -10273,7 +10278,6 @@ var _ = Describe("infraEnvs", func() {
 				Expect(swag.StringValue(i.Proxy.NoProxy)).To(Equal(noProxy))
 			})
 			It("doesn't set https proxy when not provided", func() {
-				var err error
 				mockInfraEnvUpdateSuccess()
 				proxyURL := "http://[1001:db9::1]:3129"
 				noProxy := ".test-infra-cluster-b0cea5e8.redhat.com,1001:db9::/120,2002:db8::/53,2003:db8::/112"
@@ -10296,7 +10300,6 @@ var _ = Describe("infraEnvs", func() {
 			})
 
 			It("updates proxy when http and https are different", func() {
-				var err error
 				mockInfraEnvUpdateSuccess()
 				proxyURL1 := "http://[1001:db9::1]:3129"
 				proxyURL2 := "http://[1001:db9::1]:3130"
@@ -10349,14 +10352,12 @@ var _ = Describe("infraEnvs", func() {
 					},
 				})
 				Expect(reply).To(BeAssignableToTypeOf(installer.NewUpdateInfraEnvCreated()))
-				var err error
 				i, err = bm.GetInfraEnvInternal(ctx, installer.GetInfraEnvParams{InfraEnvID: *i.ID})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(i.StaticNetworkConfig).To(Equal(staticNetworkFormatRes))
 			})
 
 			It("Update StaticNetwork same", func() {
-				var err error
 				err = db.Model(&common.InfraEnv{}).Where("id = ?", *i.ID).Update("static_network_config", "static network format result").Error
 				Expect(err).ToNot(HaveOccurred())
 				staticNetworkFormatRes := "static network format result"
@@ -10392,7 +10393,6 @@ var _ = Describe("infraEnvs", func() {
 			})
 
 			It("static network usage should be added when StaticNetworkConfig is set", func() {
-				var err error
 
 				cluster := createCluster(db, models.ClusterStatusInstallingPendingUserAction)
 				err = db.Model(&common.InfraEnv{}).Where("id = ?", *i.ID).Update("cluster_id", cluster.ID).Error
@@ -10421,7 +10421,6 @@ var _ = Describe("infraEnvs", func() {
 			})
 
 			It("static network usage should be removed when StaticNetworkConfig is unset", func() {
-				var err error
 
 				cluster := createCluster(db, models.ClusterStatusInstallingPendingUserAction)
 				err = db.Model(&common.InfraEnv{}).Where("id = ?", *i.ID).Update("cluster_id", cluster.ID).Error
@@ -10445,6 +10444,61 @@ var _ = Describe("infraEnvs", func() {
 						StaticNetworkConfig: staticNetworkConfig,
 					},
 				})
+			})
+		})
+
+		Context("Update infraEnv disconnected-iso OS image validation", func() {
+			infraEnvName := "some-infra-env"
+			var (
+				i   *common.InfraEnv
+				err error
+			)
+			BeforeEach(func() {
+				mockEvents.EXPECT().SendInfraEnvEvent(ctx, gomock.Any()).AnyTimes()
+				mockStaticNetworkConfig.EXPECT().FormatStaticNetworkConfigForDB(gomock.Any()).Return("", nil).Times(1)
+				mockSecretValidator.EXPECT().ValidatePullSecret(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
+				mockIgnitionBuilder.EXPECT().FormatDiscoveryIgnitionFile(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(discovery_ignition_3_1, nil).AnyTimes()
+				mockOSImages.EXPECT().GetOsImageOrLatest(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+					func(_ string, _ string, _ string, imageType string) (*models.OsImage, error) {
+						if imageType == string(models.ImageTypeDisconnectedIso) {
+							return nil, errors.New("no disconnected OS image")
+						}
+						return common.TestDefaultConfig.OsImage, nil
+					}).AnyTimes()
+				mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+				mockEvents.EXPECT().SendInfraEnvEvent(gomock.Any(), eventstest.NewEventMatcher(
+					eventstest.WithNameMatcher(eventgen.ImageInfoUpdatedEventName))).AnyTimes()
+
+				reply := bm.RegisterInfraEnv(ctx, installer.RegisterInfraEnvParams{
+					InfraenvCreateParams: &models.InfraEnvCreateParams{
+						Name:             swag.String(infraEnvName),
+						OpenshiftVersion: common.TestDefaultConfig.OpenShiftVersion,
+						PullSecret:       swag.String(fakePullSecret),
+					},
+				})
+				Expect(reply).Should(BeAssignableToTypeOf(installer.NewRegisterInfraEnvCreated()))
+				actual := reply.(*installer.RegisterInfraEnvCreated)
+				i, err = bm.GetInfraEnvInternal(ctx, installer.GetInfraEnvParams{InfraEnvID: *actual.Payload.ID})
+				Expect(err).ToNot(HaveOccurred())
+				err = db.Model(&common.InfraEnv{}).Where("id = ?", i.ID).Update("generated_at", strfmt.DateTime(time.Now().AddDate(0, 0, -1))).Error
+				Expect(err).ToNot(HaveOccurred())
+			})
+
+			It("fails when changing to disconnected-iso without matching OS image and does not persist type", func() {
+				err = db.Model(&common.InfraEnv{}).Where("id = ?", i.ID).Update("type", models.ImageTypeMinimalIso).Error
+				Expect(err).ToNot(HaveOccurred())
+
+				reply := bm.UpdateInfraEnv(ctx, installer.UpdateInfraEnvParams{
+					InfraEnvID: *i.ID,
+					InfraEnvUpdateParams: &models.InfraEnvUpdateParams{
+						ImageType: models.ImageTypeDisconnectedIso,
+					},
+				})
+				verifyApiError(reply, http.StatusBadRequest)
+
+				var dbInfraEnv common.InfraEnv
+				Expect(db.First(&dbInfraEnv, "id = ?", i.ID.String()).Error).To(Succeed())
+				Expect(common.ImageTypeValue(dbInfraEnv.Type)).To(Equal(models.ImageTypeMinimalIso))
 			})
 		})
 
@@ -10516,6 +10570,85 @@ var _ = Describe("infraEnvs", func() {
 				},
 			})
 			Expect(reply).To(BeAssignableToTypeOf(installer.NewUpdateInfraEnvCreated()))
+			var infraEnv common.InfraEnv
+			err = db.First(&infraEnv, "id = ?", infraEnvID).Error
+			Expect(err).ShouldNot(HaveOccurred())
+			Expect(infraEnv.SSHAuthorizedKey).Should(Equal(sshKey))
+		})
+
+		It("clearing ssh key with empty string should remove the key", func() {
+			sshKey := "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDi8KHZYGyPQjECHwytquI3rmpgoUn6M+lkeOD2nEKvYElLE5mPIeqF0izJIl56u" +
+				"ar2wda+3z107M9QkatE+dP4S9/Ltrlm+/ktAf4O6UoxNLUzv/TGHasb9g3Xkt8JTkohVzVK36622Sd8kLzEc61v1AonLWIADtpwq6/GvH" +
+				"MAuPK2R/H0rdKhTokylKZLDdTqQ+KUFelI6RNIaUBjtVrwkx1j0htxN11DjBVuUyPT2O1ejWegtrM0T+4vXGEA3g3YfbT2k0YnEzjXXqng" +
+				"qbXCYEJCZidp3pJLH/ilo4Y4BId/bx/bhzcbkZPeKlLwjR8g9sydce39bzPIQj+b7nlFv1Vot/77VNwkjXjYPUdUPu0d1PkFD9jKDOdB3f" +
+				"AC61aG2a/8PFS08iBrKiMa48kn+hKXC4G4D5gj/QzIAgzWSl2tEzGQSoIVTucwOAL/jox2dmAa0RyKsnsHORppanuW4qD7KAcmas1GHrAq" +
+				"IfNyDiU2JR50r1jCxj5H76QxIuM= root@ocp-edge34.lab.eng.tlv2.redhat.com"
+
+			// Create infraenv with an existing SSH key
+			infraEnvID = strfmt.UUID(uuid.New().String())
+			err := db.Create(&common.InfraEnv{
+				PullSecret: "PULL_SECRET",
+				InfraEnv: models.InfraEnv{
+					ID:               &infraEnvID,
+					PullSecretSet:    true,
+					SSHAuthorizedKey: sshKey,
+					CPUArchitecture:  common.TestDefaultConfig.CPUArchitecture,
+					OpenshiftVersion: common.TestDefaultConfig.OpenShiftVersion,
+					Type:             models.ImageTypeFullIso.Pointer(),
+				}}).Error
+			Expect(err).ShouldNot(HaveOccurred())
+
+			// Update with empty string to clear the SSH key
+			mockInfraEnvUpdateSuccess()
+			emptyKey := ""
+			reply := bm.UpdateInfraEnv(ctx, installer.UpdateInfraEnvParams{
+				InfraEnvID: infraEnvID,
+				InfraEnvUpdateParams: &models.InfraEnvUpdateParams{
+					SSHAuthorizedKey: &emptyKey,
+				},
+			})
+			Expect(reply).To(BeAssignableToTypeOf(installer.NewUpdateInfraEnvCreated()))
+
+			// Verify the SSH key was cleared
+			var infraEnv common.InfraEnv
+			err = db.First(&infraEnv, "id = ?", infraEnvID).Error
+			Expect(err).ShouldNot(HaveOccurred())
+			Expect(infraEnv.SSHAuthorizedKey).Should(Equal(""))
+		})
+
+		It("not sending ssh key should preserve existing key", func() {
+			sshKey := "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDi8KHZYGyPQjECHwytquI3rmpgoUn6M+lkeOD2nEKvYElLE5mPIeqF0izJIl56u" +
+				"ar2wda+3z107M9QkatE+dP4S9/Ltrlm+/ktAf4O6UoxNLUzv/TGHasb9g3Xkt8JTkohVzVK36622Sd8kLzEc61v1AonLWIADtpwq6/GvH" +
+				"MAuPK2R/H0rdKhTokylKZLDdTqQ+KUFelI6RNIaUBjtVrwkx1j0htxN11DjBVuUyPT2O1ejWegtrM0T+4vXGEA3g3YfbT2k0YnEzjXXqng" +
+				"qbXCYEJCZidp3pJLH/ilo4Y4BId/bx/bhzcbkZPeKlLwjR8g9sydce39bzPIQj+b7nlFv1Vot/77VNwkjXjYPUdUPu0d1PkFD9jKDOdB3f" +
+				"AC61aG2a/8PFS08iBrKiMa48kn+hKXC4G4D5gj/QzIAgzWSl2tEzGQSoIVTucwOAL/jox2dmAa0RyKsnsHORppanuW4qD7KAcmas1GHrAq" +
+				"IfNyDiU2JR50r1jCxj5H76QxIuM= root@ocp-edge34.lab.eng.tlv2.redhat.com"
+
+			// Create infraenv with an existing SSH key
+			infraEnvID = strfmt.UUID(uuid.New().String())
+			err := db.Create(&common.InfraEnv{
+				PullSecret: "PULL_SECRET",
+				InfraEnv: models.InfraEnv{
+					ID:               &infraEnvID,
+					PullSecretSet:    true,
+					SSHAuthorizedKey: sshKey,
+					CPUArchitecture:  common.TestDefaultConfig.CPUArchitecture,
+					OpenshiftVersion: common.TestDefaultConfig.OpenShiftVersion,
+					Type:             models.ImageTypeFullIso.Pointer(),
+				}}).Error
+			Expect(err).ShouldNot(HaveOccurred())
+
+			// Update without sending SSHAuthorizedKey (nil pointer)
+			mockInfraEnvUpdateSuccess()
+			reply := bm.UpdateInfraEnv(ctx, installer.UpdateInfraEnvParams{
+				InfraEnvID:           infraEnvID,
+				InfraEnvUpdateParams: &models.InfraEnvUpdateParams{
+					// SSHAuthorizedKey intentionally not set (nil)
+				},
+			})
+			Expect(reply).To(BeAssignableToTypeOf(installer.NewUpdateInfraEnvCreated()))
+
+			// Verify the SSH key was preserved
 			var infraEnv common.InfraEnv
 			err = db.First(&infraEnv, "id = ?", infraEnvID).Error
 			Expect(err).ShouldNot(HaveOccurred())
@@ -10609,7 +10742,7 @@ var _ = Describe("infraEnvs", func() {
 				i, err := bm.GetInfraEnvInternal(ctx, installer.GetInfraEnvParams{InfraEnvID: infraEnvID})
 				Expect(err).ToNot(HaveOccurred())
 
-				mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, "", "").Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+				mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, "", "", gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
 				mockIgnitionBuilder.EXPECT().FormatDiscoveryIgnitionFile(gomock.Any(), gomock.Any(), bm.IgnitionConfig, true, bm.authHandler.AuthType(), gomock.Any()).Return("ignitionconfigforlogging", nil).Times(1)
 				mockEvents.EXPECT().SendInfraEnvEvent(ctx, eventstest.NewEventMatcher(
 					eventstest.WithNameMatcher(eventgen.ImageInfoUpdatedEventName),
@@ -10652,7 +10785,7 @@ var _ = Describe("infraEnvs", func() {
 				err := db.Create(boundedInfraEnv).Error
 				Expect(err).ToNot(HaveOccurred())
 
-				mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, "", "").Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+				mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, "", "", gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
 				mockIgnitionBuilder.EXPECT().FormatDiscoveryIgnitionFile(gomock.Any(), gomock.Any(), bm.IgnitionConfig, true, bm.authHandler.AuthType(), gomock.Any()).Return("ignitionconfigforlogging", nil).Times(1)
 				mockEvents.EXPECT().SendInfraEnvEvent(ctx, eventstest.NewEventMatcher(
 					eventstest.WithNameMatcher(eventgen.ImageInfoUpdatedEventName),
@@ -10700,7 +10833,7 @@ var _ = Describe("infraEnvs", func() {
 					i, err := bm.GetInfraEnvInternal(ctx, installer.GetInfraEnvParams{InfraEnvID: infraEnvID})
 					Expect(err).ToNot(HaveOccurred())
 
-					mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, "", "").Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+					mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, "", "", gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
 					mockIgnitionBuilder.EXPECT().FormatDiscoveryIgnitionFile(gomock.Any(), gomock.Any(), bm.IgnitionConfig, true, bm.authHandler.AuthType(), gomock.Any()).Return("ignitionconfigforlogging", nil)
 					mockEvents.EXPECT().SendInfraEnvEvent(ctx, eventstest.NewEventMatcher(
 						eventstest.WithNameMatcher(eventgen.ImageInfoUpdatedEventName),
@@ -10727,7 +10860,7 @@ var _ = Describe("infraEnvs", func() {
 					i, err := bm.GetInfraEnvInternal(ctx, installer.GetInfraEnvParams{InfraEnvID: infraEnvID})
 					Expect(err).ToNot(HaveOccurred())
 
-					mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, "", "").Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+					mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, "", "", gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
 					mockIgnitionBuilder.EXPECT().FormatDiscoveryIgnitionFile(gomock.Any(), gomock.Any(), bm.IgnitionConfig, true, bm.authHandler.AuthType(), gomock.Any()).Return("ignitionconfigforlogging", nil)
 					mockEvents.EXPECT().SendInfraEnvEvent(ctx, eventstest.NewEventMatcher(
 						eventstest.WithNameMatcher(eventgen.ImageInfoUpdatedEventName),
@@ -10777,7 +10910,7 @@ var _ = Describe("infraEnvs", func() {
 					i, err := bm.GetInfraEnvInternal(ctx, installer.GetInfraEnvParams{InfraEnvID: infraEnvID})
 					Expect(err).ToNot(HaveOccurred())
 
-					mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, "", "").Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+					mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, "", "", gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
 					mockIgnitionBuilder.EXPECT().FormatDiscoveryIgnitionFile(gomock.Any(), gomock.Any(), bm.IgnitionConfig, true, bm.authHandler.AuthType(), gomock.Any()).Return("ignitionconfigforlogging", nil).Times(1)
 					mockEvents.EXPECT().SendInfraEnvEvent(ctx, eventstest.NewEventMatcher(
 						eventstest.WithNameMatcher(eventgen.ImageInfoUpdatedEventName),
@@ -10794,7 +10927,7 @@ var _ = Describe("infraEnvs", func() {
 					i, err := bm.GetInfraEnvInternal(ctx, installer.GetInfraEnvParams{InfraEnvID: infraEnvID})
 					Expect(err).ToNot(HaveOccurred())
 
-					mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, "", "").Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+					mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, "", "", gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
 					mockIgnitionBuilder.EXPECT().FormatDiscoveryIgnitionFile(gomock.Any(), gomock.Any(), bm.IgnitionConfig, true, bm.authHandler.AuthType(), gomock.Any()).Return("ignitionconfigforlogging", nil).Times(7)
 					mockIgnitionBuilder.EXPECT().FormatDiscoveryIgnitionFile(gomock.Any(), gomock.Any(), bm.IgnitionConfig, false, bm.authHandler.AuthType(), gomock.Any()).Return(discovery_ignition_3_1, nil).AnyTimes()
 					mockEvents.EXPECT().SendInfraEnvEvent(ctx, eventstest.NewEventMatcher(
@@ -10930,7 +11063,7 @@ var _ = Describe("infraEnvs", func() {
 				It("Invalid NTP source", func() {
 					ntpSource := "inject'"
 
-					mockOSImages.EXPECT().GetOsImageOrLatest(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+					mockOSImages.EXPECT().GetOsImageOrLatest(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
 					reply := bm.UpdateInfraEnv(ctx, installer.UpdateInfraEnvParams{
 						InfraEnvID: infraEnvID,
 						InfraEnvUpdateParams: &models.InfraEnvUpdateParams{
@@ -12481,8 +12614,12 @@ var _ = Describe("List clusters", func() {
 
 		BeforeEach(func() {
 			cfg := auth.GetConfigRHSSO()
-			bm.authHandler = auth.NewRHSSOAuthenticator(cfg, nil, common.GetTestLog().WithField("pkg", "auth"), db)
-			bm.authzHandler = auth.NewAuthzHandler(cfg, nil, common.GetTestLog().WithField("pkg", "auth"), db)
+			mockAuthz := ocm.NewMockOCMAuthorization(ctrl)
+			mockAuthz.EXPECT().AccessReview(gomock.Any(), userName1, ocm.AMSActionCreate, "", ocm.BareMetalClusterResource).
+				Return(true, nil).AnyTimes()
+			client := &ocm.Client{Authorization: mockAuthz, Cache: cache.New(time.Minute, time.Minute)}
+			bm.authHandler = auth.NewRHSSOAuthenticator(cfg, client, common.GetTestLog().WithField("pkg", "auth"), db)
+			bm.authzHandler = auth.NewAuthzHandler(cfg, client, common.GetTestLog().WithField("pkg", "auth"), db)
 
 			payload := &ocm.AuthPayload{Role: ocm.UserRole}
 			payload.Username = userName1
@@ -12547,8 +12684,12 @@ var _ = Describe("List clusters", func() {
 
 		BeforeEach(func() {
 			cfg := auth.GetConfigRHSSO()
-			bm.authHandler = auth.NewRHSSOAuthenticator(cfg, nil, common.GetTestLog().WithField("pkg", "auth"), db)
-			bm.authzHandler = auth.NewAuthzHandler(cfg, nil, common.GetTestLog().WithField("pkg", "auth"), db)
+			mockAuthz := ocm.NewMockOCMAuthorization(ctrl)
+			mockAuthz.EXPECT().AccessReview(gomock.Any(), userName1, ocm.AMSActionCreate, "", ocm.BareMetalClusterResource).
+				Return(true, nil).AnyTimes()
+			client := &ocm.Client{Authorization: mockAuthz, Cache: cache.New(time.Minute, time.Minute)}
+			bm.authHandler = auth.NewRHSSOAuthenticator(cfg, client, common.GetTestLog().WithField("pkg", "auth"), db)
+			bm.authzHandler = auth.NewAuthzHandler(cfg, client, common.GetTestLog().WithField("pkg", "auth"), db)
 
 			payload := &ocm.AuthPayload{Role: ocm.UserRole}
 			payload.Username = userName1
@@ -13527,7 +13668,7 @@ var _ = Describe("V2DownloadInfraEnvFiles", func() {
 
 	It("returns ipxe-script successfully", func() {
 
-		mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "").Return(common.TestDefaultConfig.OsImage, nil).Times(1)
+		mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "", gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
 		content := getResponseData("ipxe-script", false, nil, "", infraEnvID)
 		lines := strings.Split(string(content), "\n")
 
@@ -13580,7 +13721,7 @@ var _ = Describe("V2DownloadInfraEnvFiles", func() {
 		}
 		initialKernelArguments := `random.trust_cpu=on rd.luks.options=discard ignition.firstboot ignition.platform.id=metal console=tty1 console=ttyS1,115200n8 coreos.inst.persistent-kargs="console=tty1 console=ttyS1,115200n8"`
 
-		mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "").Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+		mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "", gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
 		content := getResponseData("ipxe-script", false, nil, "", infraEnvID)
 		lines := strings.Split(string(content), "\n")
 
@@ -13615,7 +13756,7 @@ var _ = Describe("V2DownloadInfraEnvFiles", func() {
 
 	It("returns ipxe-script successfully with mac", func() {
 
-		mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "").Return(common.TestDefaultConfig.OsImage, nil).Times(1)
+		mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "", gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
 		content := getResponseData("ipxe-script", true, nil, "", infraEnvID)
 		lines := strings.Split(string(content), "\n")
 
@@ -13662,7 +13803,7 @@ var _ = Describe("V2DownloadInfraEnvFiles", func() {
 
 	It("fails to return ipxe-script when openshift version is nil", func() {
 
-		mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "").Return(&models.OsImage{}, nil).Times(1)
+		mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "", gomock.Any()).Return(&models.OsImage{}, nil).Times(1)
 		params := installer.V2DownloadInfraEnvFilesParams{InfraEnvID: infraEnvID, FileName: "ipxe-script"}
 		response := bm.V2DownloadInfraEnvFiles(ctx, params)
 		verifyApiError(response, http.StatusInternalServerError)
@@ -13670,7 +13811,7 @@ var _ = Describe("V2DownloadInfraEnvFiles", func() {
 
 	It("fails to return ipxe-script when openshift version can't be found", func() {
 
-		mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "").Return(nil, fmt.Errorf("some error")).Times(1)
+		mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "", gomock.Any()).Return(nil, fmt.Errorf("some error")).Times(1)
 		params := installer.V2DownloadInfraEnvFilesParams{InfraEnvID: infraEnvID, FileName: "ipxe-script"}
 		response := bm.V2DownloadInfraEnvFiles(ctx, params)
 		verifyApiError(response, http.StatusBadRequest)
@@ -13712,7 +13853,7 @@ var _ = Describe("V2DownloadInfraEnvFiles", func() {
 			}
 			Expect(db.Create(&host).Error).ToNot(HaveOccurred())
 
-			mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "").Return(common.TestDefaultConfig.OsImage, nil).Times(1)
+			mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "", gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
 			content := getResponseData("ipxe-script", true, nil, "", infraEnvID)
 			initrdRegex := regexp.MustCompile(`^initrd --name initrd (.+)`)
 			match := initrdRegex.FindStringSubmatch(strings.Split(string(content), "\n")[1])
@@ -13822,7 +13963,7 @@ var _ = Describe("V2DownloadInfraEnvFiles", func() {
 
 		It("signs the initrd ipxe-script url correctly", func() {
 
-			mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "").Return(common.TestDefaultConfig.OsImage, nil).Times(1)
+			mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "", gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
 			content := getResponseData("ipxe-script", false, nil, "", infraEnvID)
 			initrdRegex := regexp.MustCompile(`^initrd --name initrd (.+)`)
 			match := initrdRegex.FindStringSubmatch(strings.Split(string(content), "\n")[1])
@@ -13846,7 +13987,7 @@ var _ = Describe("V2DownloadInfraEnvFiles", func() {
 
 		It("signs the initrd ipxe-script url correctly", func() {
 
-			mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "").Return(common.TestDefaultConfig.OsImage, nil).Times(1)
+			mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "", gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
 			content := getResponseData("ipxe-script", false, nil, "", infraEnvID)
 			initrdRegex := regexp.MustCompile(`^initrd --name initrd (.+)`)
 			match := initrdRegex.FindStringSubmatch(strings.Split(string(content), "\n")[1])
@@ -13931,7 +14072,7 @@ var _ = Describe("UpdateInfraEnv - Ignition", func() {
 		}
 		mockUsageReports()
 
-		mockOSImages.EXPECT().GetOsImageOrLatest("", gomock.Any(), "").Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+		mockOSImages.EXPECT().GetOsImageOrLatest("", gomock.Any(), "", gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
 		mockIgnitionBuilder.EXPECT().FormatDiscoveryIgnitionFile(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(discovery_ignition_3_1, nil).AnyTimes()
 		mockEvents.EXPECT().SendInfraEnvEvent(gomock.Any(), eventstest.NewEventMatcher(
 			eventstest.WithNameMatcher(eventgen.ImageInfoUpdatedEventName),
@@ -14006,7 +14147,7 @@ var _ = Describe("UpdateInfraEnv - Ignition", func() {
 			InfraEnvUpdateParams: &models.InfraEnvUpdateParams{IgnitionConfigOverride: override},
 		}
 
-		mockOSImages.EXPECT().GetOsImageOrLatest("", gomock.Any(), "").Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+		mockOSImages.EXPECT().GetOsImageOrLatest("", gomock.Any(), "", gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
 		mockIgnitionBuilder.EXPECT().FormatDiscoveryIgnitionFile(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(discovery_ignition_3_1, nil).AnyTimes()
 		mockEvents.EXPECT().SendInfraEnvEvent(gomock.Any(), eventstest.NewEventMatcher(
 			eventstest.WithNameMatcher(eventgen.ImageInfoUpdatedEventName),
@@ -14040,7 +14181,7 @@ var _ = Describe("UpdateInfraEnv - Ignition", func() {
 			InfraEnvUpdateParams: &models.InfraEnvUpdateParams{IgnitionConfigOverride: override},
 		}
 
-		mockOSImages.EXPECT().GetOsImageOrLatest("", gomock.Any(), "").Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+		mockOSImages.EXPECT().GetOsImageOrLatest("", gomock.Any(), "", gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
 		mockIgnitionBuilder.EXPECT().FormatDiscoveryIgnitionFile(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(discovery_ignition_3_1, nil).Times(1)
 		mockEvents.EXPECT().SendInfraEnvEvent(gomock.Any(), eventstest.NewEventMatcher(
 			eventstest.WithNameMatcher(eventgen.ImageInfoUpdatedEventName),
@@ -14061,7 +14202,7 @@ var _ = Describe("UpdateInfraEnv - Ignition", func() {
 		largeDiscoveryIgnition := fmt.Sprintf(`{"ignition": {"version": "3.1.0"}, "storage": {"files": [{"path": "/tmp/example", "contents": {"source": "data:text/plain;base64,%s"}}]}}`, content)
 		override := `{"ignition": {"version": "3.1.0"}, "storage": {"files": [{"path": "/tmp/example", "contents": {"source": "data:text/plain;base64,aGVscGltdHJhcHBlZGluYXN3YWdnZXJzcGVj"}}]}}`
 
-		mockOSImages.EXPECT().GetOsImageOrLatest("", gomock.Any(), "").Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
+		mockOSImages.EXPECT().GetOsImageOrLatest("", gomock.Any(), "", gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).AnyTimes()
 		mockIgnitionBuilder.EXPECT().FormatDiscoveryIgnitionFile(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(largeDiscoveryIgnition, nil).AnyTimes()
 		mockUsage.EXPECT().Add(gomock.Any(), usage.IgnitionConfigOverrideUsage, gomock.Any()).Times(1)
 		mockUsage.EXPECT().Save(gomock.Any(), gomock.Any(), gomock.Any()).Times(1)
@@ -14642,7 +14783,28 @@ var _ = Describe("Install Host test", func() {
 		addHost(hostID, models.HostRoleWorker, models.HostStatusKnown, models.HostKindAddToExistingClusterHost, infraEnvId, clusterID, inventory, db)
 		mockHostApi.EXPECT().AutoAssignRole(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil).Times(1)
 		mockHostApi.EXPECT().RefreshStatus(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
-		mockVersions.EXPECT().GetReleaseImage(gomock.Any(), common.TestDefaultConfig.OpenShiftVersion, "x86_64", fakePullSecret).Return(common.TestDefaultConfig.ReleaseImage, nil)
+		mockVersions.EXPECT().GetReleaseImageForCluster(gomock.Any(), gomock.Any(), "x86_64").Return(common.TestDefaultConfig.ReleaseImage, nil)
+		mockHostApi.EXPECT().Install(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
+		mockS3Client.EXPECT().Upload(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
+		mockIgnitionBuilder.EXPECT().FormatSecondDayWorkerIgnitionFile(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(secondDayWorkerIgnition, nil).Times(1)
+
+		res := bm.V2InstallHost(ctx, params)
+		Expect(res).Should(BeAssignableToTypeOf(installer.NewV2InstallHostAccepted()))
+	})
+
+	It("uses the cluster OcpReleaseImage URL when installing to the rootfs", func() {
+		ocpReleaseImage := "registry.mirror.example.com/ocp/release:4.18"
+		Expect(db.Model(&common.Cluster{}).Where("id = ?", clusterID).Update("ocp_release_image", ocpReleaseImage).Error).ToNot(HaveOccurred())
+		params := installer.V2InstallHostParams{
+			HTTPRequest: request,
+			InfraEnvID:  infraEnvId,
+			HostID:      hostID,
+		}
+		inventory := `{"boot": {"device_type": "persistent"}}`
+		addHost(hostID, models.HostRoleWorker, models.HostStatusKnown, models.HostKindAddToExistingClusterHost, infraEnvId, clusterID, inventory, db)
+		mockHostApi.EXPECT().AutoAssignRole(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil).Times(1)
+		mockHostApi.EXPECT().RefreshStatus(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
+		mockVersions.EXPECT().GetReleaseImageForCluster(gomock.Any(), gomock.Any(), "x86_64").Return(common.TestDefaultConfig.ReleaseImage, nil)
 		mockHostApi.EXPECT().Install(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
 		mockS3Client.EXPECT().Upload(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
 		mockIgnitionBuilder.EXPECT().FormatSecondDayWorkerIgnitionFile(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(secondDayWorkerIgnition, nil).Times(1)
@@ -14661,7 +14823,7 @@ var _ = Describe("Install Host test", func() {
 		addHost(hostID, models.HostRoleWorker, models.HostStatusKnown, models.HostKindAddToExistingClusterHost, infraEnvId, clusterID, inventory, db)
 		mockHostApi.EXPECT().AutoAssignRole(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil).Times(1)
 		mockHostApi.EXPECT().RefreshStatus(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
-		mockVersions.EXPECT().GetReleaseImage(gomock.Any(), common.TestDefaultConfig.OpenShiftVersion, "x86_64", fakePullSecret).Return(nil, fmt.Errorf("failed to find release image"))
+		mockVersions.EXPECT().GetReleaseImageForCluster(gomock.Any(), gomock.Any(), "x86_64").Return(nil, fmt.Errorf("failed to find release image"))
 
 		res := bm.V2InstallHost(ctx, params)
 		verifyApiError(res, http.StatusInternalServerError)
@@ -14756,7 +14918,7 @@ var _ = Describe("InstallSingleDay2Host test", func() {
 			eventstest.WithClusterIdMatcher(clusterID.String())))
 		mockHostApi.EXPECT().AutoAssignRole(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil).Times(1)
 		mockHostApi.EXPECT().RefreshStatus(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
-		mockVersions.EXPECT().GetReleaseImage(gomock.Any(), common.TestDefaultConfig.OpenShiftVersion, "x86_64", fakePullSecret).Return(common.TestDefaultConfig.ReleaseImage, nil)
+		mockVersions.EXPECT().GetReleaseImageForCluster(gomock.Any(), gomock.Any(), "x86_64").Return(common.TestDefaultConfig.ReleaseImage, nil)
 		mockHostApi.EXPECT().Install(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
 		mockS3Client.EXPECT().Upload(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
 		mockIgnitionBuilder.EXPECT().FormatSecondDayWorkerIgnitionFile(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(secondDayWorkerIgnition, nil).Times(1)
@@ -14770,7 +14932,7 @@ var _ = Describe("InstallSingleDay2Host test", func() {
 		addHost(hostId, models.HostRoleWorker, models.HostStatusKnown, models.HostKindAddToExistingClusterHost, infraEnvID, clusterID, inventory, db)
 		mockHostApi.EXPECT().AutoAssignRole(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil).Times(1)
 		mockHostApi.EXPECT().RefreshStatus(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
-		mockVersions.EXPECT().GetReleaseImage(gomock.Any(), common.TestDefaultConfig.OpenShiftVersion, "x86_64", fakePullSecret).Return(nil, fmt.Errorf("failed to find release image"))
+		mockVersions.EXPECT().GetReleaseImageForCluster(gomock.Any(), gomock.Any(), "x86_64").Return(nil, fmt.Errorf("failed to find release image"))
 
 		Expect(bm.InstallSingleDay2HostInternal(ctx, clusterID, infraEnvID, hostId)).ToNot(Succeed())
 	})
@@ -14791,7 +14953,7 @@ var _ = Describe("InstallSingleDay2Host test", func() {
 			eventstest.WithClusterIdMatcher(clusterID.String())))
 		mockHostApi.EXPECT().AutoAssignRole(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil).Times(1)
 		mockHostApi.EXPECT().RefreshStatus(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
-		mockVersions.EXPECT().GetReleaseImage(gomock.Any(), common.TestDefaultConfig.OpenShiftVersion, "x86_64", fakePullSecret).Return(nil, fmt.Errorf("failed to find release image"))
+		mockVersions.EXPECT().GetReleaseImageForCluster(gomock.Any(), gomock.Any(), "x86_64").Return(nil, fmt.Errorf("failed to find release image"))
 		mockHostApi.EXPECT().Install(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
 		mockS3Client.EXPECT().Upload(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
 		mockIgnitionBuilder.EXPECT().FormatSecondDayWorkerIgnitionFile(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(secondDayWorkerIgnition, nil).Times(1)
@@ -14963,7 +15125,7 @@ var _ = Describe("RegisterCluster", func() {
 
 			mockVersions.EXPECT().GetReleaseImage(ctx, gomock.Any(), gomock.Any(), gomock.Any()).Return(releaseImage, nil).Times(1)
 
-			mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
+			mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
 			mockOperatorManager.EXPECT().GetSupportedOperatorsByType(models.OperatorTypeBuiltin).Return([]*models.MonitoredOperator{&common.TestDefaultConfig.MonitoredOperator}).Times(1)
 
 			reply := bm.V2RegisterCluster(ctx, installer.V2RegisterClusterParams{
@@ -15269,7 +15431,7 @@ var _ = Describe("RegisterCluster", func() {
 				}, nil).Times(1)
 				mockOperatorManager.EXPECT().GetSupportedOperatorsByType(models.OperatorTypeBuiltin).Return([]*models.MonitoredOperator{&common.TestDefaultConfig.MonitoredOperator}).Times(1)
 
-				mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
+				mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
 
 				params := getClusterCreateParams(nil)
 				params.Platform = &models.Platform{
@@ -15699,7 +15861,7 @@ var _ = Describe("RegisterCluster", func() {
 		It("persists OS stream and validates OS image for the selected stream", func() {
 			mockSecretValidator.EXPECT().ValidatePullSecret(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
 			mockVersions.EXPECT().GetReleaseImage(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.ReleaseImage, nil).Times(1)
-			mockOSImages.EXPECT().GetOsImage(common.TestDefaultConfig.OpenShiftVersion, models.ClusterCPUArchitectureX8664, "rhel-9").Return(common.TestDefaultConfig.OsImage, nil).Times(1)
+			mockOSImages.EXPECT().GetOsImage(common.TestDefaultConfig.OpenShiftVersion, models.ClusterCPUArchitectureX8664, "rhel-9", "").Return(common.TestDefaultConfig.OsImage, nil).Times(1)
 			mockOperatorManager.EXPECT().GetSupportedOperatorsByType(models.OperatorTypeBuiltin).Return([]*models.MonitoredOperator{&common.TestDefaultConfig.MonitoredOperator}).Times(1)
 			mockProviderRegistry.EXPECT().SetPlatformUsages(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 			mockMetric.EXPECT().ClusterRegistered().Times(1)
@@ -16908,7 +17070,7 @@ var _ = Describe("RegisterCluster", func() {
 			Return(errors.New("error")).Times(1)
 		mockOperatorManager.EXPECT().GetSupportedOperatorsByType(models.OperatorTypeBuiltin).Return([]*models.MonitoredOperator{}).Times(1)
 		mockVersions.EXPECT().GetReleaseImage(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.ReleaseImage, nil).Times(1)
-		mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
+		mockOSImages.EXPECT().GetOsImage(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
 
 		clusterParams := getDefaultClusterCreateParams()
 		clusterParams.PullSecret = swag.String("")
@@ -18761,15 +18923,19 @@ var _ = Describe("V2UpdateHostIgnition - with rhsso auth", func() {
 		bm = createInventory(db, Config{})
 		mockOcmAuthz = ocm.NewMockOCMAuthorization(ctrl)
 		mockOcmClient := &ocm.Client{Cache: cache.New(10*time.Minute, 30*time.Minute), Authorization: mockOcmAuthz}
+		mockOcmAuthz.EXPECT().AccessReview(gomock.Any(), userName2, ocm.AMSActionCreate, "", ocm.BareMetalClusterResource).
+			Return(true, nil).AnyTimes()
 		bm.authHandler = auth.NewRHSSOAuthenticator(cfg, mockOcmClient, common.GetTestLog().WithField("pkg", "auth"), db)
 		bm.authzHandler = auth.NewAuthzHandler(cfg, mockOcmClient, common.GetTestLog().WithField("pkg", "auth"), db)
-		payload = &ocm.AuthPayload{Role: ocm.UserRole}
+		payload = &ocm.AuthPayload{Role: ocm.UserRole, Organization: "org1"}
 
 		cluster := &common.Cluster{
 			Cluster: models.Cluster{
-				ID:       &clusterID,
-				Kind:     swag.String(models.ClusterKindCluster),
-				UserName: userName1,
+				ID:                &clusterID,
+				Kind:              swag.String(models.ClusterKindCluster),
+				OrgID:             "org1",
+				AmsSubscriptionID: strfmt.UUID(uuid.NewString()),
+				UserName:          userName1,
 			},
 		}
 		Expect(db.Create(cluster).Error).ToNot(HaveOccurred())
@@ -18797,6 +18963,7 @@ var _ = Describe("V2UpdateHostIgnition - with rhsso auth", func() {
 	})
 
 	AfterEach(func() {
+		ctrl.Finish()
 		common.DeleteTestDB(db, dbName)
 	})
 
@@ -19409,16 +19576,18 @@ var _ = Describe("BindHost - with rhsso auth", func() {
 		bm = createInventory(db, Config{})
 		mockOcmAuthz = ocm.NewMockOCMAuthorization(ctrl)
 		mockOcmClient := &ocm.Client{Cache: cache.New(10*time.Minute, 30*time.Minute), Authorization: mockOcmAuthz}
+		mockOcmAuthz.EXPECT().AccessReview(gomock.Any(), userName2, ocm.AMSActionCreate, "", ocm.BareMetalClusterResource).
+			Return(true, nil).AnyTimes()
 		bm.authHandler = auth.NewRHSSOAuthenticator(cfg, mockOcmClient, common.GetTestLog().WithField("pkg", "auth"), db)
 		bm.authzHandler = auth.NewAuthzHandler(cfg, mockOcmClient, common.GetTestLog().WithField("pkg", "auth"), db)
-		payload = &ocm.AuthPayload{Role: ocm.UserRole}
+		payload = &ocm.AuthPayload{Role: ocm.UserRole, Organization: "org1"}
 
 		err := db.Create(&common.Cluster{
 			Cluster: models.Cluster{
 				ID:               &clusterID,
 				Kind:             swag.String(models.ClusterKindCluster),
 				OpenshiftVersion: common.TestDefaultConfig.OpenShiftVersion,
-				UserName:         userName1}}).Error
+				OrgID:            "org1", AmsSubscriptionID: strfmt.UUID(uuid.NewString()), UserName: userName1}}).Error
 		Expect(err).ShouldNot(HaveOccurred())
 		err = db.Create(&common.InfraEnv{InfraEnv: models.InfraEnv{ID: &infraEnvID}}).Error
 		Expect(err).ShouldNot(HaveOccurred())
@@ -19427,6 +19596,7 @@ var _ = Describe("BindHost - with rhsso auth", func() {
 	})
 
 	AfterEach(func() {
+		ctrl.Finish()
 		common.DeleteTestDB(db, dbName)
 	})
 
@@ -19802,12 +19972,16 @@ var _ = Describe("V2UpdateHostInstallerArgs - with rhsso auth", func() {
 		bm = createInventory(db, Config{})
 		mockOcmAuthz = ocm.NewMockOCMAuthorization(ctrl)
 		mockOcmClient := &ocm.Client{Cache: cache.New(10*time.Minute, 30*time.Minute), Authorization: mockOcmAuthz}
+		mockOcmAuthz.EXPECT().AccessReview(gomock.Any(), userName2, ocm.AMSActionCreate, "", ocm.BareMetalClusterResource).
+			Return(true, nil).AnyTimes()
 		bm.authHandler = auth.NewRHSSOAuthenticator(cfg, mockOcmClient, common.GetTestLog().WithField("pkg", "auth"), db)
 		bm.authzHandler = auth.NewAuthzHandler(cfg, mockOcmClient, common.GetTestLog().WithField("pkg", "auth"), db)
-		payload = &ocm.AuthPayload{Role: ocm.UserRole}
+		payload = &ocm.AuthPayload{Role: ocm.UserRole, Organization: "org1"}
 
 		clusterKind := models.ClusterKindCluster
-		err := db.Create(&common.Cluster{Cluster: models.Cluster{ID: &clusterID, UserName: userName1, Kind: &clusterKind}}).Error
+		err := db.Create(&common.Cluster{Cluster: models.Cluster{ID: &clusterID, OrgID: "org1",
+			AmsSubscriptionID: strfmt.UUID(uuid.NewString()),
+			UserName:          userName1, Kind: &clusterKind}}).Error
 		Expect(err).ShouldNot(HaveOccurred())
 
 		// add a host
@@ -19816,6 +19990,7 @@ var _ = Describe("V2UpdateHostInstallerArgs - with rhsso auth", func() {
 	})
 
 	AfterEach(func() {
+		ctrl.Finish()
 		common.DeleteTestDB(db, dbName)
 	})
 
@@ -20199,7 +20374,7 @@ func createInventoryWithImageService(db *gorm.DB, cfg Config, enableImageService
 		mockGenerator, mockEvents, mockS3Client, mockMetric, mockUsage, mockOperatorManager,
 		getTestAuthHandler(), getTestAuthzHandler(), mockK8sClient, ocmClient, nil, mockSecretValidator, mockVersions,
 		mockOSImages, mockCRDUtils, mockIgnitionBuilder, mockHwValidator, dnsApi, mockInstallConfigBuilder,
-		mockStaticNetworkConfig, gcConfig, mockProviderRegistry, true, "", disconnectedIgnitionGenerator)
+		mockStaticNetworkConfig, gcConfig, mockProviderRegistry, true, false, disconnectedIgnitionGenerator)
 
 	if enableImageService {
 		bm.ImageServiceBaseURL = imageServiceBaseURL
@@ -21991,7 +22166,7 @@ var _ = Describe("GetInfraEnvDownloadURL", func() {
 	})
 
 	getNewURL := func() *models.PresignedURL {
-		mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "").Return(common.TestDefaultConfig.OsImage, nil).Times(1)
+		mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "", gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
 		params := installer.GetInfraEnvDownloadURLParams{InfraEnvID: infraEnvID}
 		resp := bm.GetInfraEnvDownloadURL(ctx, params)
 		Expect(resp).To(BeAssignableToTypeOf(&installer.GetInfraEnvDownloadURLOK{}))
@@ -22018,7 +22193,7 @@ var _ = Describe("GetInfraEnvDownloadURL", func() {
 
 		It("uses infra-env OS stream when resolving OS image", func() {
 			Expect(db.Model(&common.InfraEnv{}).Where("id = ?", infraEnvID).Update("os_stream", "rhel-9").Error).To(Succeed())
-			mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "rhel-9").Return(common.TestDefaultConfig.OsImage, nil).Times(1)
+			mockOSImages.EXPECT().GetOsImageOrLatest(common.TestDefaultConfig.OpenShiftVersion, gomock.Any(), "rhel-9", gomock.Any()).Return(common.TestDefaultConfig.OsImage, nil).Times(1)
 
 			params := installer.GetInfraEnvDownloadURLParams{InfraEnvID: infraEnvID}
 			resp := bm.GetInfraEnvDownloadURL(ctx, params)
@@ -23126,5 +23301,214 @@ var _ = Describe("CreateHostInKubeKeyNamespace", func() {
 		// Verify the record is actually soft-deleted (not active)
 		Expect(db.Model(&common.Host{}).Where("id = ? AND infra_env_id = ?", hostID.String(), infraEnvID2.String()).Count(&count).Error).ToNot(HaveOccurred())
 		Expect(count).To(Equal(int64(0)))
+	})
+})
+
+var _ = Describe("RHSSO draft delegation workflow", func() {
+	var (
+		db             *gorm.DB
+		dbName         string
+		bm             *bareMetalInventory
+		server         *httptest.Server
+		tokens         map[string]string
+		grant          atomic.Bool
+		grantedSub     atomic.Value
+		amsUnavailable atomic.Bool
+	)
+
+	BeforeEach(func() {
+		db, dbName = common.PrepareTestDB()
+		var cfg Config
+		Expect(envconfig.Process("test", &cfg)).To(Succeed())
+		bm = createInventory(db, cfg)
+		bm.clusterApi = cluster.NewManager(cluster.Config{}, common.GetTestLog(), db,
+			commontesting.GetDummyNotificationStream(ctrl), mockEvents,
+			nil, nil, nil, nil, nil, mockOperatorManager, nil, nil, nil, nil, nil, false, nil)
+		mockUsageReports()
+		grant.Store(false)
+		amsUnavailable.Store(false)
+		grantedSub.Store("")
+
+		pub, priv, err := auth.GenKeys(2048)
+		Expect(err).NotTo(HaveOccurred())
+		cert, _, kid, err := auth.GenJSJWKS(priv, pub)
+		Expect(err).NotTo(HaveOccurred())
+		tokens = make(map[string]string)
+		for _, user := range []string{"owner", "engineer", "member", "outsider"} {
+			org := "org1"
+			if user == "outsider" {
+				org = "org2"
+			}
+			token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+				"username": user, "org_id": org, "exp": time.Now().Add(time.Hour).Unix(),
+			})
+			token.Header["kid"] = kid
+			tokens[user], err = token.SignedString(priv)
+			Expect(err).NotTo(HaveOccurred())
+		}
+		authCfg := &auth.Config{AuthType: auth.TypeRHSSO, JwkCert: string(cert), EnableOrgTenancy: true}
+		mockAuthz := ocm.NewMockOCMAuthorization(ctrl)
+		ocmClient := &ocm.Client{Authorization: mockAuthz, Cache: cache.New(time.Minute, time.Minute)}
+		mockAuthz.EXPECT().CapabilityReview(gomock.Any(), gomock.Any(), ocm.BareMetalCapabilityName, ocm.AccountCapabilityType).
+			Return(false, nil).AnyTimes()
+		mockAuthz.EXPECT().AccessReview(gomock.Any(), gomock.Any(), ocm.AMSActionCreate, "", ocm.BareMetalClusterResource).
+			DoAndReturn(func(_ context.Context, user, _, _, _ string) (bool, error) {
+				return user == "owner", nil
+			}).AnyTimes()
+		mockAuthz.EXPECT().AccessReview(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), ocm.Subscription).
+			DoAndReturn(func(_ context.Context, user, action, sub, _ string) (bool, error) {
+				if amsUnavailable.Load() {
+					return false, errors.New("AMS unavailable")
+				}
+				return grant.Load() && user == "engineer" && action == ocm.AMSActionUpdate && sub == grantedSub.Load().(string), nil
+			}).AnyTimes()
+		bm.authHandler = auth.NewRHSSOAuthenticator(authCfg, ocmClient, common.GetTestLog(), db)
+		bm.authzHandler = auth.NewAuthzHandler(authCfg, ocmClient, common.GetTestLog(), db)
+		h, err := restapi.Handler(restapi.Config{
+			AuthUserAuth: bm.authHandler.AuthUserAuth, AuthAgentAuth: bm.authHandler.AuthAgentAuth,
+			AuthImageAuth: bm.authHandler.AuthImageAuth, Authorizer: bm.authzHandler.CreateAuthorizer(),
+			InstallerAPI: bm, InnerMiddleware: params.ContextHandler(), Logger: func(string, ...interface{}) {},
+		})
+		Expect(err).NotTo(HaveOccurred())
+		server = httptest.NewServer(h)
+	})
+
+	AfterEach(func() {
+		server.Close()
+		ctrl.Finish()
+		common.DeleteTestDB(db, dbName)
+	})
+
+	request := func(user, method, path string, body interface{}, expected int, result interface{}) {
+		var data []byte
+		if body != nil {
+			var err error
+			data, err = json.Marshal(body)
+			Expect(err).NotTo(HaveOccurred())
+		}
+		req, err := http.NewRequest(method, server.URL+"/api/assisted-install/v2"+path, bytes.NewReader(data))
+		Expect(err).NotTo(HaveOccurred())
+		req.Header.Set("Authorization", "Bearer "+tokens[user])
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := server.Client().Do(req)
+		Expect(err).NotTo(HaveOccurred())
+		defer resp.Body.Close()
+		response, err := io.ReadAll(resp.Body)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(expected), "%s %s as %s: %s", method, path, user, response)
+		if result != nil {
+			Expect(json.Unmarshal(response, result)).To(Succeed())
+		}
+	}
+
+	It("creates a cluster over HTTP and enforces grants through listing, InfraEnv creation and revocation", func() {
+		By("creating an administrator-owned draft and its reserved subscription")
+		mockClusterRegisterSuccess(true)
+		subID := uuid.NewString()
+		sub, err := amgmtv1.NewSubscription().ID(subID).Status(ocm.SubscriptionStatusReserved).Build()
+		Expect(err).NotTo(HaveOccurred())
+		mockAccountsMgmt.EXPECT().CreateSubscription(gomock.Any(), gomock.Any(), gomock.Any()).Return(sub, nil)
+		var created models.Cluster
+		request("owner", http.MethodPost, "/clusters", getDefaultClusterCreateParams(), http.StatusCreated, &created)
+		Expect(created.ID).NotTo(BeNil())
+		Expect(created.UserName).To(Equal("owner"))
+		Expect(created.AmsSubscriptionID.String()).To(Equal(subID))
+		grantedSub.Store(subID)
+		clusterPath := "/clusters/" + created.ID.String()
+		persisted, err := common.GetClusterFromDB(db, *created.ID, common.SkipEagerLoading)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(persisted.UserName).To(Equal("owner"))
+		Expect(persisted.OrgID).To(Equal("org1"))
+		fmt.Fprintf(GinkgoWriter, "Created draft %s through the running REST service with signed RHSSO JWTs\n", created.ID)
+
+		By("hiding the draft until a grant is assigned")
+		var clusters []*models.Cluster
+		request("engineer", http.MethodGet, "/clusters", nil, http.StatusOK, &clusters)
+		Expect(clusters).To(BeEmpty())
+		request("engineer", http.MethodGet, clusterPath, nil, http.StatusNotFound, nil)
+
+		By("exposing only the assigned draft and preserving its administrator owner")
+		otherID := strfmt.UUID(uuid.NewString())
+		Expect(db.Create(&common.Cluster{Cluster: models.Cluster{
+			ID: &otherID, Kind: swag.String(models.ClusterKindCluster),
+			UserName: "owner", OrgID: "org1", AmsSubscriptionID: strfmt.UUID(uuid.NewString()),
+		}}).Error).To(Succeed())
+		grant.Store(true)
+		request("engineer", http.MethodGet, "/clusters", nil, http.StatusOK, &clusters)
+		Expect(clusters).To(HaveLen(1))
+		Expect(*clusters[0].ID).To(Equal(*created.ID))
+		request("engineer", http.MethodGet, clusterPath, nil, http.StatusOK, &created)
+		Expect(created.UserName).To(Equal("owner"))
+		request("member", http.MethodGet, "/clusters", nil, http.StatusOK, &clusters)
+		Expect(clusters).To(BeEmpty())
+		// An ungranted organization member must not read the draft directly, nor
+		// download its credentials, even though a grant exists for the engineer.
+		request("member", http.MethodGet, clusterPath, nil, http.StatusNotFound, nil)
+		request("member", http.MethodGet, clusterPath+"/credentials", nil, http.StatusNotFound, nil)
+		request("outsider", http.MethodGet, clusterPath, nil, http.StatusNotFound, nil)
+
+		By("denying new clusters, imports and unbound InfraEnvs to the engineer")
+		request("engineer", http.MethodPost, "/clusters", getDefaultClusterCreateParams(), http.StatusForbidden, nil)
+		request("engineer", http.MethodPost, "/clusters/import", map[string]string{}, http.StatusForbidden, nil)
+		infraParams := &models.InfraEnvCreateParams{
+			Name: swag.String("delegated-infra-env"), OpenshiftVersion: common.TestDefaultConfig.OpenShiftVersion,
+			PullSecret: swag.String(fakePullSecret),
+		}
+		request("engineer", http.MethodPost, "/infra-envs", infraParams, http.StatusForbidden, nil)
+
+		By("allowing an engineer-created InfraEnv only when bound to the assigned cluster")
+		mockInfraEnvRegisterSuccess()
+		mockEvents.EXPECT().SendInfraEnvEvent(gomock.Any(), eventstest.NewEventMatcher(
+			eventstest.WithNameMatcher(eventgen.InfraEnvRegisteredEventName))).Times(1)
+		infraParams.ClusterID = created.ID
+		var infraEnv models.InfraEnv
+		request("engineer", http.MethodPost, "/infra-envs", infraParams, http.StatusCreated, &infraEnv)
+		Expect(infraEnv.ClusterID).To(Equal(*created.ID))
+		Expect(infraEnv.UserName).To(Equal("engineer"))
+		infraPath := "/infra-envs/" + infraEnv.ID.String()
+		var infraEnvs []*models.InfraEnv
+		request("engineer", http.MethodGet, "/infra-envs", nil, http.StatusOK, &infraEnvs)
+		Expect(infraEnvs).To(HaveLen(1))
+		request("member", http.MethodGet, "/infra-envs", nil, http.StatusOK, &infraEnvs)
+		Expect(infraEnvs).To(BeEmpty())
+
+		By("denying deletion while the engineer has only update permission")
+		request("engineer", http.MethodDelete, clusterPath, nil, http.StatusForbidden, nil)
+		request("engineer", http.MethodDelete, infraPath, nil, http.StatusForbidden, nil)
+
+		By("revoking both lists and reads, including new image tokens, without flushing caches")
+		grant.Store(false)
+		request("engineer", http.MethodGet, "/clusters", nil, http.StatusOK, &clusters)
+		Expect(clusters).To(BeEmpty())
+		request("engineer", http.MethodGet, "/infra-envs", nil, http.StatusOK, &infraEnvs)
+		Expect(infraEnvs).To(BeEmpty())
+		request("engineer", http.MethodGet, clusterPath, nil, http.StatusNotFound, nil)
+		request("engineer", http.MethodGet, infraPath, nil, http.StatusNotFound, nil)
+		request("engineer", http.MethodGet, infraPath+"/downloads/image-url", nil, http.StatusNotFound, nil)
+		request("owner", http.MethodGet, clusterPath, nil, http.StatusOK, nil)
+	})
+
+	It("fails list requests and bound InfraEnv registration closed when AMS is unavailable", func() {
+		clusterID := strfmt.UUID(uuid.NewString())
+		infraEnvID := strfmt.UUID(uuid.NewString())
+		Expect(db.Create(&common.Cluster{Cluster: models.Cluster{
+			ID: &clusterID, Kind: swag.String(models.ClusterKindCluster),
+			UserName: "owner", OrgID: "org1", AmsSubscriptionID: strfmt.UUID(uuid.NewString()),
+		}}).Error).To(Succeed())
+		Expect(db.Create(&common.InfraEnv{InfraEnv: models.InfraEnv{
+			ID: &infraEnvID, ClusterID: clusterID, UserName: "engineer", OrgID: "org1",
+		}}).Error).To(Succeed())
+		amsUnavailable.Store(true)
+		request("engineer", http.MethodGet, "/clusters", nil, http.StatusInternalServerError, nil)
+		request("engineer", http.MethodGet, "/infra-envs", nil, http.StatusInternalServerError, nil)
+		mockEvents.EXPECT().SendInfraEnvEvent(gomock.Any(), eventstest.NewEventMatcher(
+			eventstest.WithNameMatcher(eventgen.InfraEnvRegistrationFailedEventName))).Times(1)
+		request("engineer", http.MethodPost, "/infra-envs", &models.InfraEnvCreateParams{
+			Name: swag.String("must-not-be-created"), ClusterID: &clusterID,
+			OpenshiftVersion: common.TestDefaultConfig.OpenShiftVersion, PullSecret: swag.String(fakePullSecret),
+		}, http.StatusInternalServerError, nil)
+		var count int64
+		Expect(db.Model(&common.InfraEnv{}).Count(&count).Error).To(Succeed())
+		Expect(count).To(Equal(int64(1)))
 	})
 })

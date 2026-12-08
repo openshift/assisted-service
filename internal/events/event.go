@@ -318,7 +318,7 @@ func filterEvents(tx *gorm.DB, clusterID *strfmt.UUID, hostIds []strfmt.UUID, in
 	}
 
 	if hostIds != nil {
-		return tx.Where("events.host_id IN (?)", hostsUUIDsToStrings(hostIds))
+		tx = tx.Where("events.host_id IN (?)", hostsUUIDsToStrings(hostIds))
 	}
 
 	if infraEnvID != nil {
@@ -462,6 +462,13 @@ func escapePlaceHolders(message string) string {
 }
 
 func (e Events) queryEvents(ctx context.Context, params *common.V2GetEventsParams) ([]*common.Event, *common.EventSeverityCount, *int64, error) {
+	allowed, err := e.canReadEvents(ctx, params)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if !allowed {
+		return []*common.Event{}, &common.EventSeverityCount{}, swag.Int64(0), nil
+	}
 
 	cleanQuery := e.db.Session(&gorm.Session{})
 	tx := e.db.Where("category IN (?)", params.Categories)
@@ -516,6 +523,33 @@ func (e Events) queryEvents(ctx context.Context, params *common.V2GetEventsParam
 	}
 
 	return events, eventSeverityCount, &eventCount, nil
+}
+
+// Event filters use query parameters, so the resource middleware does not
+// authorize them. Check access before counting or returning any matching events.
+func (e Events) canReadEvents(ctx context.Context, params *common.V2GetEventsParams) (bool, error) {
+	if e.authz == nil || e.authz.IsAdmin(ctx) {
+		return true, nil
+	}
+	if params.ClusterID != nil {
+		return e.authz.HasAccessTo(ctx, &common.Cluster{Cluster: models.Cluster{ID: params.ClusterID}}, auth.ReadAction)
+	}
+	if params.InfraEnvID != nil {
+		return e.authz.HasAccessTo(ctx, &common.InfraEnv{InfraEnv: models.InfraEnv{ID: params.InfraEnvID}}, auth.ReadAction)
+	}
+	for _, id := range params.HostIds {
+		host, err := common.GetHostFromDBbyHostId(e.db, id)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if allowed, err := e.authz.HasAccessTo(ctx, host, auth.ReadAction); err != nil || !allowed {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 func (e Events) V2GetEvents(ctx context.Context, params *common.V2GetEventsParams) (*common.V2GetEventsResponse, error) {
