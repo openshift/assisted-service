@@ -1267,6 +1267,7 @@ func (r *BMACReconciler) findInstallationDiskID(devices []aiv1beta1.HostDisk, hi
 			Bootable:                dev.Bootable,
 			ByID:                    dev.ByID,
 			ByPath:                  dev.ByPath,
+			ByPaths:                 dev.ByPaths,
 			DriveType:               models.DriveType(strings.ToUpper(dev.DriveType)),
 			Hctl:                    dev.Hctl,
 			ID:                      dev.ID,

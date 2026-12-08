@@ -1163,6 +1163,83 @@ var _ = Describe("agent reconcile", func() {
 		Expect(agent.Status.InstallationDiskID).To(Equal("/dev/disk/by-id/test-disk-id"))
 	})
 
+	It("Agent update using a secondary ByPaths alias as the installation disk path shouldn't update", func() {
+		const primaryByPath = "/dev/disk/by-path/test-disk-path"
+		const aliasPath = "/dev/disk/by-path/test-disk-path-alias"
+		hostId := strfmt.UUID(uuid.New().String())
+		infraEnvId := strfmt.UUID(uuid.New().String())
+		disk := &models.Disk{
+			SizeBytes:               128849018880,
+			DriveType:               models.DriveTypeHDD,
+			ID:                      "/dev/disk/by-id/test-disk-id",
+			Name:                    "test-disk",
+			Serial:                  "test-serial",
+			Path:                    "/dev/test-disk",
+			ByPath:                  primaryByPath,
+			ByPaths:                 []string{primaryByPath, aliasPath},
+			InstallationEligibility: models.DiskInstallationEligibility{Eligible: true},
+		}
+		inventoryBytes, err := json.Marshal(&models.Inventory{
+			CPU: &models.CPU{Architecture: models.ClusterCPUArchitectureX8664},
+			Interfaces: []*models.Interface{{
+				Name:          "eth0",
+				IPV4Addresses: []string{"1.2.3.4/24"},
+			}},
+			Disks:  []*models.Disk{disk},
+			Routes: common.TestDefaultRouteConfiguration,
+		})
+		Expect(err).To(BeNil())
+		commonHost := &common.Host{
+			Host: models.Host{
+				ID:                 &hostId,
+				ClusterID:          &sId,
+				InfraEnvID:         infraEnvId,
+				Inventory:          string(inventoryBytes),
+				InstallationDiskID: "/dev/disk/by-id/test-disk-id",
+				Status:             swag.String(models.HostStatusKnown),
+				StatusInfo:         swag.String("Some status info"),
+			},
+		}
+		backEndCluster = &common.Cluster{Cluster: models.Cluster{
+			ID: &sId,
+			Hosts: []*models.Host{
+				&commonHost.Host,
+			}}}
+		host := newAgent(hostId.String(), testNamespace, v1beta1.AgentSpec{ClusterDeploymentName: &v1beta1.ClusterReference{Name: "clusterDeployment", Namespace: testNamespace}})
+		host.Spec.InstallationDiskPath = aliasPath
+		clusterDeployment := newClusterDeployment("clusterDeployment", testNamespace, getDefaultClusterDeploymentSpec("clusterDeployment-test", "test-cluster-aci", "pull-secret"))
+		Expect(c.Create(ctx, clusterDeployment)).To(BeNil())
+		mockInstallerInternal.EXPECT().GetHostByKubeKey(gomock.Any()).Return(commonHost, nil).AnyTimes()
+		mockInstallerInternal.EXPECT().GetClusterByKubeKey(gomock.Any()).Return(backEndCluster, nil).Times(2)
+		mockInstallerInternal.EXPECT().V2UpdateHostInternal(gomock.Any(), gomock.Any(), bminventory.NonInteractive).Return(nil, nil).Times(0)
+		allowGetInfraEnvInternal(mockInstallerInternal, infraEnvId, "infraEnvNAme")
+		Expect(c.Create(ctx, host)).To(BeNil())
+
+		// First reconcile: alias already matches the installed disk — no update expected.
+		result, err := hr.Reconcile(ctx, newHostRequest(host))
+		Expect(err).To(BeNil())
+		Expect(result).To(Equal(ctrl.Result{}))
+		agent := &v1beta1.Agent{}
+		key := types.NamespacedName{
+			Namespace: testNamespace,
+			Name:      hostId.String(),
+		}
+		Expect(c.Get(ctx, key, agent)).To(BeNil())
+		Expect(conditionsv1.FindStatusCondition(agent.Status.Conditions, v1beta1.SpecSyncedCondition).Message).To(Equal(v1beta1.SyncedOkMsg))
+		Expect(conditionsv1.FindStatusCondition(agent.Status.Conditions, v1beta1.SpecSyncedCondition).Reason).To(Equal(v1beta1.SyncedOkReason))
+		Expect(conditionsv1.FindStatusCondition(agent.Status.Conditions, v1beta1.SpecSyncedCondition).Status).To(Equal(corev1.ConditionTrue))
+		Expect(agent.Spec.InstallationDiskPath).To(Equal(aliasPath))
+		Expect(agent.Status.InstallationDiskID).To(Equal("/dev/disk/by-id/test-disk-id"))
+
+		// Second reconcile: must be a no-op — V2UpdateHostInternal must still not be called.
+		result, err = hr.Reconcile(ctx, newHostRequest(host))
+		Expect(err).To(BeNil())
+		Expect(result).To(Equal(ctrl.Result{}))
+		Expect(c.Get(ctx, key, agent)).To(BeNil())
+		Expect(agent.Spec.InstallationDiskPath).To(Equal(aliasPath))
+		Expect(agent.Status.InstallationDiskID).To(Equal("/dev/disk/by-id/test-disk-id"))
+	})
+
 	It("Host parameters are not updated post install", func() {
 		newRole := "worker"
 		hostId := strfmt.UUID(uuid.New().String())
