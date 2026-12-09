@@ -1010,6 +1010,72 @@ var _ = Describe("cluster reconcile", func() {
 				validateCreation(cd)
 			})
 
+			It("stale ClusterImageSet reference when adding nodes to an installed cluster should succeed", func() {
+				// Regression test: an installed cluster may reference a ClusterImageSet that no longer
+				// exists (e.g. deleted after the cluster was installed, or never synced to this hub).
+				// Adding Day-2 workers must not fail with "ClusterImageSet not found".
+				mockMirrorRegistries.EXPECT().IsMirrorRegistriesConfigured().AnyTimes().Return(false)
+				cluster := newClusterDeployment(clusterName, testNamespace,
+					getDefaultClusterDeploymentSpec(clusterName, agentClusterInstallName, ""))
+				cluster.Spec.Installed = true
+				Expect(c.Create(ctx, cluster)).ShouldNot(HaveOccurred())
+
+				mockInstallerInternal.EXPECT().V2ImportClusterInternal(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any())
+
+				aci := newAgentClusterInstall(agentClusterInstallName, testNamespace, getDefaultSNOAgentClusterInstallSpec(clusterName), cluster)
+				// ImageSetRef points to a ClusterImageSet that does not exist in Kubernetes
+				aci.Spec.ImageSetRef = &hivev1.ClusterImageSetReference{Name: "stale-imageset-that-does-not-exist"}
+				Expect(c.Create(ctx, aci)).ShouldNot(HaveOccurred())
+
+				request := newClusterDeploymentRequest(cluster)
+				result, err := cr.Reconcile(ctx, request)
+				Expect(err).To(BeNil())
+				Expect(result).To(Equal(ctrl.Result{RequeueAfter: 0}))
+			})
+
+			It("existing ClusterImageSet when adding nodes to an installed cluster should populate openshift version", func() {
+				mockMirrorRegistries.EXPECT().IsMirrorRegistriesConfigured().AnyTimes().Return(false)
+				mockVersions.EXPECT().GetReleaseImageByURL(gomock.Any(), gomock.Any(), gomock.Any()).Return(releaseImage, nil)
+				cluster := newClusterDeployment(clusterName, testNamespace,
+					getDefaultClusterDeploymentSpec(clusterName, agentClusterInstallName, ""))
+				cluster.Spec.Installed = true
+				Expect(c.Create(ctx, cluster)).ShouldNot(HaveOccurred())
+
+				mockInstallerInternal.EXPECT().V2ImportClusterInternal(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+					Do(func(_ context.Context, _ *types.NamespacedName, _ *strfmt.UUID, params installer.V2ImportClusterParams) {
+						Expect(params.NewImportClusterParams.OpenshiftVersion).To(Equal(*releaseImage.OpenshiftVersion))
+					})
+
+				aci := newAgentClusterInstall(agentClusterInstallName, testNamespace, getDefaultSNOAgentClusterInstallSpec(clusterName), cluster)
+				Expect(c.Create(ctx, aci)).ShouldNot(HaveOccurred())
+
+				request := newClusterDeploymentRequest(cluster)
+				result, err := cr.Reconcile(ctx, request)
+				Expect(err).To(BeNil())
+				Expect(result).To(Equal(ctrl.Result{RequeueAfter: 0}))
+			})
+
+			It("failure to resolve ClusterImageSet release image when adding nodes to an installed cluster should succeed", func() {
+				mockMirrorRegistries.EXPECT().IsMirrorRegistriesConfigured().AnyTimes().Return(false)
+				mockVersions.EXPECT().GetReleaseImageByURL(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, errors.New("some-error"))
+				cluster := newClusterDeployment(clusterName, testNamespace,
+					getDefaultClusterDeploymentSpec(clusterName, agentClusterInstallName, ""))
+				cluster.Spec.Installed = true
+				Expect(c.Create(ctx, cluster)).ShouldNot(HaveOccurred())
+
+				mockInstallerInternal.EXPECT().V2ImportClusterInternal(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+					Do(func(_ context.Context, _ *types.NamespacedName, _ *strfmt.UUID, params installer.V2ImportClusterParams) {
+						Expect(params.NewImportClusterParams.OpenshiftVersion).To(Equal(""))
+					})
+
+				aci := newAgentClusterInstall(agentClusterInstallName, testNamespace, getDefaultSNOAgentClusterInstallSpec(clusterName), cluster)
+				Expect(c.Create(ctx, aci)).ShouldNot(HaveOccurred())
+
+				request := newClusterDeploymentRequest(cluster)
+				result, err := cr.Reconcile(ctx, request)
+				Expect(err).To(BeNil())
+				Expect(result).To(Equal(ctrl.Result{RequeueAfter: 0}))
+			})
 		})
 		Context("failed creation", func() {
 			It("no pull secret name when trying to create a cluster", func() {
@@ -1102,29 +1168,6 @@ var _ = Describe("cluster reconcile", func() {
 
 				aci := newAgentClusterInstall(agentClusterInstallName, testNamespace, getDefaultSNOAgentClusterInstallSpec(clusterName), cluster)
 				aci.Spec.ImageSetRef = nil
-				Expect(c.Create(ctx, aci)).ShouldNot(HaveOccurred())
-
-				request := newClusterDeploymentRequest(cluster)
-				result, err := cr.Reconcile(ctx, request)
-				Expect(err).To(BeNil())
-				Expect(result).To(Equal(ctrl.Result{RequeueAfter: 0}))
-			})
-
-			It("stale ClusterImageSet reference when adding nodes to an installed cluster should succeed", func() {
-				// Regression test: an installed cluster may reference a ClusterImageSet that no longer
-				// exists (e.g. deleted after the cluster was installed, or never synced to this hub).
-				// Adding Day-2 workers must not fail with "ClusterImageSet not found".
-				mockMirrorRegistries.EXPECT().IsMirrorRegistriesConfigured().AnyTimes().Return(false)
-				cluster := newClusterDeployment(clusterName, testNamespace,
-					getDefaultClusterDeploymentSpec(clusterName, agentClusterInstallName, ""))
-				cluster.Spec.Installed = true
-				Expect(c.Create(ctx, cluster)).ShouldNot(HaveOccurred())
-
-				mockInstallerInternal.EXPECT().V2ImportClusterInternal(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any())
-
-				aci := newAgentClusterInstall(agentClusterInstallName, testNamespace, getDefaultSNOAgentClusterInstallSpec(clusterName), cluster)
-				// ImageSetRef points to a ClusterImageSet that does not exist in Kubernetes
-				aci.Spec.ImageSetRef = &hivev1.ClusterImageSetReference{Name: "stale-imageset-that-does-not-exist"}
 				Expect(c.Create(ctx, aci)).ShouldNot(HaveOccurred())
 
 				request := newClusterDeploymentRequest(cluster)
@@ -4699,9 +4742,51 @@ var _ = Describe("cluster reconcile", func() {
 			V2ImportClusterInternal := func(ctx context.Context, kubeKey *types.NamespacedName, id *strfmt.UUID,
 				params installer.V2ImportClusterParams) (*common.Cluster, error) {
 				Expect(string(*params.NewImportClusterParams.OpenshiftClusterID)).To(Equal(cid))
-				// OpenshiftVersion is not populated for installed clusters since ClusterImageSet
-				// resolution is skipped (the ImageSetRef may reference a stale/deleted ClusterImageSet)
+				// OpenshiftVersion is not populated when the referenced ClusterImageSet does not exist.
+				// Installed clusters may reference a stale/deleted ClusterImageSet; that is not an error.
 				Expect(params.NewImportClusterParams.OpenshiftVersion).To(Equal(""))
+				return clusterReply, nil
+			}
+			mockInstallerInternal.EXPECT().
+				V2ImportClusterInternal(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+				DoAndReturn(V2ImportClusterInternal)
+
+			mockInstallerInternal.EXPECT().HostWithCollectedLogsExists(gomock.Any()).Return(false, nil)
+
+			request := newClusterDeploymentRequest(cluster)
+			result, err := cr.Reconcile(ctx, request)
+			Expect(err).To(BeNil())
+			Expect(result).To(Equal(ctrl.Result{}))
+
+			aci = getTestClusterInstall()
+			Expect(FindStatusCondition(aci.Status.Conditions, hiveext.ClusterSpecSyncedCondition).Reason).To(Equal(hiveext.ClusterSyncedOkReason))
+		})
+
+		It("success with existing ClusterImageSet", func() {
+			imageSet := getDefaultTestImageSet(imageSetName, releaseImageUrl)
+			Expect(c.Create(ctx, imageSet)).To(BeNil())
+			mockVersions.EXPECT().GetReleaseImageByURL(gomock.Any(), gomock.Any(), gomock.Any()).Return(releaseImage, nil)
+
+			cid := uuid.New().String()
+			aci.Spec.ClusterMetadata = &hivev1.ClusterMetadata{
+				ClusterID: cid,
+			}
+			Expect(c.Update(ctx, aci)).To(BeNil())
+
+			id := strfmt.UUID(uuid.New().String())
+			clusterReply := &common.Cluster{
+				Cluster: models.Cluster{
+					ID:     &id,
+					Status: swag.String(models.ClusterStatusAddingHosts),
+				},
+			}
+
+			mockInstallerInternal.EXPECT().UpdateClusterNonInteractive(gomock.Any(), gomock.Any(), gomock.Any()).Return(clusterReply, nil).AnyTimes()
+
+			V2ImportClusterInternal := func(ctx context.Context, kubeKey *types.NamespacedName, id *strfmt.UUID,
+				params installer.V2ImportClusterParams) (*common.Cluster, error) {
+				Expect(string(*params.NewImportClusterParams.OpenshiftClusterID)).To(Equal(cid))
+				Expect(params.NewImportClusterParams.OpenshiftVersion).To(Equal(*releaseImage.OpenshiftVersion))
 				return clusterReply, nil
 			}
 			mockInstallerInternal.EXPECT().
