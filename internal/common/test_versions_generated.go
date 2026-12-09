@@ -429,28 +429,28 @@ var testReleaseImagesByArch = map[string]map[string]testReleaseImage{
 			URL:     "quay.io/openshift-release-dev/ocp-release:4.18.60-aarch64",
 		},
 		"4.19": {
-			Version: "4.19.57",
-			URL:     "quay.io/openshift-release-dev/ocp-release:4.19.57-aarch64",
+			Version: "4.19.58",
+			URL:     "quay.io/openshift-release-dev/ocp-release:4.19.58-aarch64",
 		},
 		"4.20": {
-			Version: "4.20.48",
-			URL:     "quay.io/openshift-release-dev/ocp-release:4.20.48-aarch64",
+			Version: "4.20.49",
+			URL:     "quay.io/openshift-release-dev/ocp-release:4.20.49-aarch64",
 		},
 		"4.21": {
-			Version: "4.21.44",
-			URL:     "quay.io/openshift-release-dev/ocp-release:4.21.44-aarch64",
+			Version: "4.21.45",
+			URL:     "quay.io/openshift-release-dev/ocp-release:4.21.45-aarch64",
 		},
 		"4.22": {
-			Version: "4.22.24",
-			URL:     "quay.io/openshift-release-dev/ocp-release:4.22.24-aarch64",
+			Version: "4.22.25",
+			URL:     "quay.io/openshift-release-dev/ocp-release:4.22.25-aarch64",
 		},
 		"4.23": {
 			Version: "4.23.0-rc.0",
 			URL:     "quay.io/openshift-release-dev/ocp-release:4.23.0-rc.0-aarch64",
 		},
 		"5.0": {
-			Version: "5.0.3",
-			URL:     "quay.io/openshift-release-dev/ocp-release:5.0.3-aarch64",
+			Version: "5.0.4",
+			URL:     "quay.io/openshift-release-dev/ocp-release:5.0.4-aarch64",
 		},
 		"5.1": {
 			Version: "5.1.0-rc.0",
@@ -483,28 +483,28 @@ var testReleaseImagesByArch = map[string]map[string]testReleaseImage{
 			URL:     "quay.io/openshift-release-dev/ocp-release:4.18.60-multi",
 		},
 		"4.19": {
-			Version: "4.19.57-multi",
-			URL:     "quay.io/openshift-release-dev/ocp-release:4.19.57-multi",
+			Version: "4.19.58-multi",
+			URL:     "quay.io/openshift-release-dev/ocp-release:4.19.58-multi",
 		},
 		"4.20": {
-			Version: "4.20.48-multi",
-			URL:     "quay.io/openshift-release-dev/ocp-release:4.20.48-multi",
+			Version: "4.20.49-multi",
+			URL:     "quay.io/openshift-release-dev/ocp-release:4.20.49-multi",
 		},
 		"4.21": {
-			Version: "4.21.44-multi",
-			URL:     "quay.io/openshift-release-dev/ocp-release:4.21.44-multi",
+			Version: "4.21.45-multi",
+			URL:     "quay.io/openshift-release-dev/ocp-release:4.21.45-multi",
 		},
 		"4.22": {
-			Version: "4.22.24-multi",
-			URL:     "quay.io/openshift-release-dev/ocp-release:4.22.24-multi",
+			Version: "4.22.25-multi",
+			URL:     "quay.io/openshift-release-dev/ocp-release:4.22.25-multi",
 		},
 		"4.23": {
 			Version: "4.23.0-rc.0-multi",
 			URL:     "quay.io/openshift-release-dev/ocp-release:4.23.0-rc.0-multi",
 		},
 		"5.0": {
-			Version: "5.0.3-multi",
-			URL:     "quay.io/openshift-release-dev/ocp-release:5.0.3-multi",
+			Version: "5.0.4-multi",
+			URL:     "quay.io/openshift-release-dev/ocp-release:5.0.4-multi",
 		},
 		"5.1": {
 			Version: "5.1.0-rc.0-multi",
@@ -545,28 +545,28 @@ var testReleaseImagesByArch = map[string]map[string]testReleaseImage{
 			URL:     "quay.io/openshift-release-dev/ocp-release:4.18.60-x86_64",
 		},
 		"4.19": {
-			Version: "4.19.57",
-			URL:     "quay.io/openshift-release-dev/ocp-release:4.19.57-x86_64",
+			Version: "4.19.58",
+			URL:     "quay.io/openshift-release-dev/ocp-release:4.19.58-x86_64",
 		},
 		"4.20": {
-			Version: "4.20.48",
-			URL:     "quay.io/openshift-release-dev/ocp-release:4.20.48-x86_64",
+			Version: "4.20.49",
+			URL:     "quay.io/openshift-release-dev/ocp-release:4.20.49-x86_64",
 		},
 		"4.21": {
-			Version: "4.21.44",
-			URL:     "quay.io/openshift-release-dev/ocp-release:4.21.44-x86_64",
+			Version: "4.21.45",
+			URL:     "quay.io/openshift-release-dev/ocp-release:4.21.45-x86_64",
 		},
 		"4.22": {
-			Version: "4.22.24",
-			URL:     "quay.io/openshift-release-dev/ocp-release:4.22.24-x86_64",
+			Version: "4.22.25",
+			URL:     "quay.io/openshift-release-dev/ocp-release:4.22.25-x86_64",
 		},
 		"4.23": {
 			Version: "4.23.0-rc.0",
 			URL:     "quay.io/openshift-release-dev/ocp-release:4.23.0-rc.0-x86_64",
 		},
 		"5.0": {
-			Version: "5.0.3",
-			URL:     "quay.io/openshift-release-dev/ocp-release:5.0.3-x86_64",
+			Version: "5.0.4",
+			URL:     "quay.io/openshift-release-dev/ocp-release:5.0.4-x86_64",
 		},
 		"5.1": {
 			Version: "5.1.0-rc.0",
