@@ -80,11 +80,12 @@ The NMStateConfig contains network configuration that will applied on the hosts.
 To link between an InfraEnv to NMState (either one or more):
 
 - InfraEnv CR: add a label to nmStateConfigLabelSelector with a user defined name and value.
-- NMState CR: Specify the same label + value in Object metadata.
+- NMStateConfig CR: specify the same label + value in Object metadata.
+- The label selector is evaluated across namespaces, so matching NMStateConfig resources can be in a different namespace from the InfraEnv.
 
-Upon InfraEnv creation, the InfraEnv controller will search by label+value for matching NMState resources and construct a config to be sent as StaticNetworkConfig as a part of ImageCreateParams. The backend does all validations, and currently, there is no handling of configuration conflicts (e.g., two nmstate resources using the same MAC address).
+Upon InfraEnv creation, the InfraEnv controller evaluates the selector against matching NMStateConfig resources across namespaces and constructs the StaticNetworkConfig sent as part of ImageCreateParams. The backend does all validations, and currently, there is no handling of configuration conflicts (e.g., two nmstate resources using the same MAC address).
 
-The InfraEnv controller will watch for NMState config creation/changes and search for corresponding InfraEnv resources to reconcile since we need to regenerate the image for those.
+The InfraEnv controller watches for NMStateConfig creation, updates, and deletions across namespaces and reconciles matching InfraEnvs to regenerate their images.
 
 :stop_sign: Note that due to the ignition content length limit (`256Ki`), there is a limit to the amount of NMStateConfigs that can be included with a single InfraEnv. With a config sample such as [this one](./crds/nmstate.yaml), the limit per each InfraEnv is 3960 configurations.
 
