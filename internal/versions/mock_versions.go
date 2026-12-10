@@ -87,15 +87,15 @@ func (mr *MockHandlerMockRecorder) GetReleaseImageByURL(ctx, url, pullSecret any
 }
 
 // ValidateReleaseImageForRHCOS mocks base method.
-func (m *MockHandler) ValidateReleaseImageForRHCOS(rhcosVersion, cpuArch string) error {
+func (m *MockHandler) ValidateReleaseImageForRHCOS(ctx context.Context, rhcosVersion, cpuArch, pullSecret string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ValidateReleaseImageForRHCOS", rhcosVersion, cpuArch)
+	ret := m.ctrl.Call(m, "ValidateReleaseImageForRHCOS", ctx, rhcosVersion, cpuArch, pullSecret)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // ValidateReleaseImageForRHCOS indicates an expected call of ValidateReleaseImageForRHCOS.
-func (mr *MockHandlerMockRecorder) ValidateReleaseImageForRHCOS(rhcosVersion, cpuArch any) *gomock.Call {
+func (mr *MockHandlerMockRecorder) ValidateReleaseImageForRHCOS(ctx, rhcosVersion, cpuArch, pullSecret any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ValidateReleaseImageForRHCOS", reflect.TypeOf((*MockHandler)(nil).ValidateReleaseImageForRHCOS), rhcosVersion, cpuArch)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ValidateReleaseImageForRHCOS", reflect.TypeOf((*MockHandler)(nil).ValidateReleaseImageForRHCOS), ctx, rhcosVersion, cpuArch, pullSecret)
 }
