@@ -36,6 +36,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
 func newInfraEnvRequest(image *aiv1beta1.InfraEnv) ctrl.Request {
@@ -1526,6 +1527,9 @@ var _ = Describe("infraEnv reconcile", func() {
 		})
 
 		It("create new infraEnv image with nmstate config - success", func() {
+			backendInfraEnvForTest := *backendInfraEnv
+			backendInfraEnvForTest.Type = common.ImageTypePtr(models.ImageTypeMinimalIso)
+
 			nmstateConfig := newNMStateConfig("NMStateConfig", testNamespace, NMStateLabelName, NMStateLabelValue,
 				aiv1beta1.NMStateConfigSpec{
 					Interfaces: []*aiv1beta1.Interface{
@@ -1535,17 +1539,31 @@ var _ = Describe("infraEnv reconcile", func() {
 					NetConfig: aiv1beta1.NetConfig{Raw: []byte(hostStaticNetworkConfig.NetworkYaml)},
 				})
 			Expect(c.Create(ctx, nmstateConfig)).To(BeNil())
+			crossNamespaceNMStateConfig := newNMStateConfig("cross-namespace-NMStateConfig", "another-namespace", NMStateLabelName, NMStateLabelValue,
+				aiv1beta1.NMStateConfigSpec{
+					Interfaces: []*aiv1beta1.Interface{{Name: "eth2", MacAddress: "09:23:0f:d8:92:AC"}},
+					NetConfig:  aiv1beta1.NetConfig{Raw: []byte("cross-namespace-config")},
+				})
+			Expect(c.Create(ctx, crossNamespaceNMStateConfig)).To(BeNil())
 			clusterDeployment := newClusterDeployment("clusterDeployment", testNamespace, getDefaultClusterDeploymentSpec("clusterDeployment-test", "test-cluster-aci", "pull-secret"))
 			Expect(c.Create(ctx, clusterDeployment)).To(BeNil())
 
 			mockInstallerInternal.EXPECT().GetClusterByKubeKey(gomock.Any()).Return(backEndCluster, nil)
-			mockInstallerInternal.EXPECT().GetInfraEnvByKubeKey(gomock.Any()).Return(backendInfraEnv, nil)
+			mockInstallerInternal.EXPECT().GetInfraEnvByKubeKey(gomock.Any()).Return(&backendInfraEnvForTest, nil)
 			mockInstallerInternal.EXPECT().ValidatePullSecret(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 			mockInstallerInternal.EXPECT().UpdateInfraEnvInternal(gomock.Any(), gomock.Any(), nil, nil).
 				Do(func(ctx context.Context, params installer.UpdateInfraEnvParams, internalIgnitionConfig *string, mirrorRegistryConfiguration *common.MirrorRegistryConfiguration) {
 					Expect(params.InfraEnvID).To(Equal(*backendInfraEnv.ID))
 					Expect(string(params.InfraEnvUpdateParams.ImageType)).To(Equal(""))
-					Expect(params.InfraEnvUpdateParams.StaticNetworkConfig).To(Equal([]*models.HostStaticNetworkConfig{hostStaticNetworkConfig}))
+					Expect(params.InfraEnvUpdateParams.StaticNetworkConfig).To(ConsistOf(
+						hostStaticNetworkConfig,
+						&models.HostStaticNetworkConfig{
+							MacInterfaceMap: models.MacInterfaceMap{
+								&models.MacInterfaceMapItems0{MacAddress: "09:23:0f:d8:92:AC", LogicalNicName: "eth2"},
+							},
+							NetworkYaml: "cross-namespace-config\n",
+						},
+					))
 				}).Return(
 				&common.InfraEnv{InfraEnv: models.InfraEnv{ClusterID: sId, ID: &sId, DownloadURL: downloadURL, CPUArchitecture: infraEnvArch}}, nil).Times(1)
 
@@ -1567,13 +1585,10 @@ var _ = Describe("infraEnv reconcile", func() {
 			Expect(conditionsv1.FindStatusCondition(infraEnvImage.Status.Conditions, aiv1beta1.ImageCreatedCondition).Reason).To(Equal(aiv1beta1.InfraEnvAvailableReason))
 			Expect(conditionsv1.FindStatusCondition(infraEnvImage.Status.Conditions, aiv1beta1.ImageCreatedCondition).Status).To(Equal(corev1.ConditionTrue))
 
-			// Remove nmstate selector from infraenv and reconcile again, this
-			// time we expect the StaticNetworkConfig in the
-			// InfraEnvUpdateParams to be empty. This extra assertion was added
-			// to make sure that the infra env doesn't use all NMStateConfigs
-			// in the namespace when the selector is omitted.
+			// Remove the NMStateConfig selector from InfraEnv and reconcile again;
+			// the StaticNetworkConfig should then be empty.
 			mockInstallerInternal.EXPECT().GetClusterByKubeKey(gomock.Any()).Return(backEndCluster, nil)
-			mockInstallerInternal.EXPECT().GetInfraEnvByKubeKey(gomock.Any()).Return(backendInfraEnv, nil)
+			mockInstallerInternal.EXPECT().GetInfraEnvByKubeKey(gomock.Any()).Return(&backendInfraEnvForTest, nil)
 			mockInstallerInternal.EXPECT().ValidatePullSecret(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 			mockInstallerInternal.EXPECT().UpdateInfraEnvInternal(gomock.Any(), gomock.Any(), nil, nil).
 				Do(func(ctx context.Context, params installer.UpdateInfraEnvParams, internalIgnitionConfig *string, mirrorRegistryConfiguration *common.MirrorRegistryConfiguration) {
@@ -1593,6 +1608,48 @@ var _ = Describe("infraEnv reconcile", func() {
 			Expect(conditionsv1.FindStatusCondition(infraEnvImage.Status.Conditions, aiv1beta1.ImageCreatedCondition).Message).To(HavePrefix(aiv1beta1.InfraEnvAvailableMessage))
 			Expect(conditionsv1.FindStatusCondition(infraEnvImage.Status.Conditions, aiv1beta1.ImageCreatedCondition).Reason).To(Equal(aiv1beta1.InfraEnvAvailableReason))
 			Expect(conditionsv1.FindStatusCondition(infraEnvImage.Status.Conditions, aiv1beta1.ImageCreatedCondition).Status).To(Equal(corev1.ConditionTrue))
+		})
+
+		It("enqueues matching InfraEnvs across namespaces using the full label selector", func() {
+			nmstateConfig := newNMStateConfig("nmstate", testNamespace, NMStateLabelName, NMStateLabelValue, aiv1beta1.NMStateConfigSpec{})
+			nmstateConfig.Labels["role"] = "worker"
+
+			matchingInfraEnv := newInfraEnvImage("matching", testNamespace, aiv1beta1.InfraEnvSpec{
+				NMStateConfigLabelSelector: metav1.LabelSelector{
+					MatchExpressions: []metav1.LabelSelectorRequirement{{
+						Key:      "role",
+						Operator: metav1.LabelSelectorOpIn,
+						Values:   []string{"worker"},
+					}},
+				},
+			})
+			unmatchedInfraEnv := newInfraEnvImage("unmatched", testNamespace, aiv1beta1.InfraEnvSpec{
+				NMStateConfigLabelSelector: metav1.LabelSelector{MatchLabels: map[string]string{
+					NMStateLabelName: NMStateLabelValue,
+					"role":           "control-plane",
+				}},
+			})
+			crossNamespaceInfraEnv := newInfraEnvImage("cross-namespace", "another-namespace", aiv1beta1.InfraEnvSpec{
+				NMStateConfigLabelSelector: metav1.LabelSelector{MatchLabels: map[string]string{
+					NMStateLabelName: NMStateLabelValue,
+					"role":           "worker",
+				}},
+			})
+			for _, infraEnv := range []*aiv1beta1.InfraEnv{matchingInfraEnv, unmatchedInfraEnv, crossNamespaceInfraEnv} {
+				Expect(c.Create(ctx, infraEnv)).To(Succeed())
+			}
+
+			requests := ir.mapNMStateConfigToInfraEnv(ctx, nmstateConfig)
+			Expect(requests).To(ConsistOf(
+				reconcile.Request{NamespacedName: types.NamespacedName{
+					Namespace: testNamespace,
+					Name:      matchingInfraEnv.Name,
+				}},
+				reconcile.Request{NamespacedName: types.NamespacedName{
+					Namespace: "another-namespace",
+					Name:      crossNamespaceInfraEnv.Name,
+				}},
+			))
 		})
 
 		It("create new infraEnv image with an invalid nmstate config - fail", func() {
