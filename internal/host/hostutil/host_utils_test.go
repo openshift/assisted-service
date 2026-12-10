@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/go-openapi/strfmt"
+	"github.com/go-openapi/swag"
 	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo"
 	. "github.com/onsi/gomega"
@@ -370,6 +371,52 @@ var _ = Describe("Ignition endpoint URL generation", func() {
 				Expect(cert).ShouldNot(BeNil())
 				// Should not double-convert
 				Expect(url).Should(Equal("https://api-int.test-cluster.example.com:22623/config/worker"))
+			})
+
+			Context("with API VIPs", func() {
+				BeforeEach(func() {
+					Expect(db.Model(&cluster).Updates(map[string]interface{}{
+						"name":                             "test-cluster",
+						"base_dns_domain":                  "example.com",
+						"api_vip_dns_name":                 "api.test-cluster.example.com",
+						"ignition_endpoint_ca_certificate": testCert,
+					}).Error).ShouldNot(HaveOccurred())
+					cluster.APIVips = []*models.APIVip{{IP: "192.168.1.100", ClusterID: clusterID}}
+				})
+
+				It("should use the API VIP for HTTPS on a cluster-managed networking cluster", func() {
+					url, cert, err := GetIgnitionEndpointAndCert(&cluster, &host, logrus.New())
+					Expect(err).ShouldNot(HaveOccurred())
+					Expect(cert).ShouldNot(BeNil())
+					Expect(url).Should(Equal("https://192.168.1.100:22623/config/worker"))
+				})
+
+				It("should use an IPv6 API VIP for HTTPS on a cluster-managed networking cluster", func() {
+					cluster.APIVips = []*models.APIVip{{IP: "fe80::1", ClusterID: clusterID}}
+
+					url, cert, err := GetIgnitionEndpointAndCert(&cluster, &host, logrus.New())
+					Expect(err).ShouldNot(HaveOccurred())
+					Expect(cert).ShouldNot(BeNil())
+					Expect(url).Should(Equal("https://[fe80::1]:22623/config/worker"))
+				})
+
+				It("should use api-int for HTTPS on a user-managed networking cluster", func() {
+					cluster.UserManagedNetworking = swag.Bool(true)
+
+					url, cert, err := GetIgnitionEndpointAndCert(&cluster, &host, logrus.New())
+					Expect(err).ShouldNot(HaveOccurred())
+					Expect(cert).ShouldNot(BeNil())
+					Expect(url).Should(Equal("https://api-int.test-cluster.example.com:22623/config/worker"))
+				})
+
+				It("should still use configured hostname for HTTP when no certificate", func() {
+					Expect(db.Model(&cluster).Update("ignition_endpoint_ca_certificate", "").Error).ShouldNot(HaveOccurred())
+
+					url, cert, err := GetIgnitionEndpointAndCert(&cluster, &host, logrus.New())
+					Expect(err).ShouldNot(HaveOccurred())
+					Expect(cert).Should(BeNil())
+					Expect(url).Should(Equal("http://api.test-cluster.example.com:22624/config/worker"))
+				})
 			})
 
 			It("should merge cluster and host certificates when both exist", func() {
