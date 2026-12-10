@@ -26,7 +26,7 @@ type Handler interface {
 	GetReleaseImageByURL(ctx context.Context, url, pullSecret string) (*models.ReleaseImage, error)
 	GetReleaseImageForCluster(ctx context.Context, cluster *common.Cluster, cpuArchitecture string) (*models.ReleaseImage, error)
 	GetMustGatherImages(openshiftVersion, cpuArchitecture, pullSecret string) (MustGatherVersion, error)
-	ValidateReleaseImageForRHCOS(rhcosVersion, cpuArch string) error
+	ValidateReleaseImageForRHCOS(ctx context.Context, rhcosVersion, cpuArch, pullSecret string) error
 }
 
 type MustGatherVersion map[string]string
