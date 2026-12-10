@@ -399,18 +399,22 @@ func GetIgnitionEndpointAndCert(cluster *common.Cluster, host *models.Host, logg
 	}
 
 	// Determine the hostname
-	// MCS certificates only include "api-int.<cluster>.<domain>" in their SANs,
-	// not "api.<cluster>.<domain>", so for https, we must use api-int.
+	// MCS certificates include "api-int.<cluster>.<domain>" and the API VIPs in their SANs,
+	// not "api.<cluster>.<domain>", so for https, we must not use api.
 	apiVipDNSName := common.GetAPIHostname(cluster)
 	apiHostname := apiVipDNSName
 
-	// When using HTTPS with a certificate, check if we need to use api-int
-	// Check if the API hostname looks like a DNS name (api.cluster.domain)
-	// and convert it to internal endpoint (api-int.cluster.domain)
-	// Replace "api." with "api-int." for internal MCS endpoint
+	// When using HTTPS with a certificate and the API hostname looks like a DNS name (api.cluster.domain):
+	// - use the API VIP if the cluster has one, since it is reachable without any DNS record
+	// - otherwise, convert it to the internal endpoint (api-int.cluster.domain)
 	if cert != nil && strings.HasPrefix(apiVipDNSName, "api.") {
-		apiHostname = strings.Replace(apiVipDNSName, "api.", fmt.Sprintf("%s.", constants.InternalAPIClusterSubdomain), 1)
-		logger.Infof("Using internal API endpoint for HTTPS MCS connection: %s", apiHostname)
+		if apiVip := common.GetClusterManagedNetworkingAPIVip(cluster); apiVip != "" {
+			apiHostname = apiVip
+			logger.Infof("Using API VIP for HTTPS MCS connection: %s", apiHostname)
+		} else {
+			apiHostname = strings.Replace(apiVipDNSName, "api.", fmt.Sprintf("%s.", constants.InternalAPIClusterSubdomain), 1)
+			logger.Infof("Using internal API endpoint for HTTPS MCS connection: %s", apiHostname)
+		}
 	}
 	ignitionEndpointUrl := fmt.Sprintf(
 		"%s://%s/config/%s",
