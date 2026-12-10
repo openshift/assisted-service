@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/coreos/ignition/v2/config/v3_2"
@@ -160,10 +161,10 @@ func GetDiskByInstallationPath(disks []*models.Disk, installationPath string) *m
 
 	// Match installationPath against:
 	// - disk.ID (by-id identifier)
-	// - disk.ByPath (/dev/disk/by-path/...)
+	// - disk.ByPath or any disk.ByPaths alias (/dev/disk/by-path/...)
 	// - device full name (/dev/<node>) used historically by assisted-service
 	result := funk.Find(disks, func(disk *models.Disk) bool {
-		return disk.ID == installationPath || disk.ByPath == installationPath || common.GetDeviceFullName(disk) == installationPath
+		return disk.ID == installationPath || disk.ByPath == installationPath || slices.Contains(disk.ByPaths, installationPath) || common.GetDeviceFullName(disk) == installationPath
 	})
 
 	if result == nil {
@@ -197,7 +198,7 @@ func GetAcceptableDisksWithHints(disks []*models.Disk, hints *bmh_v1alpha1.RootD
 		}
 
 		if hints != nil {
-			if hints.DeviceName != "" && hints.DeviceName != disk.Path && hints.DeviceName != disk.ByPath {
+			if hints.DeviceName != "" && hints.DeviceName != disk.Path && hints.DeviceName != disk.ByPath && !slices.Contains(disk.ByPaths, hints.DeviceName) {
 				continue
 			}
 
