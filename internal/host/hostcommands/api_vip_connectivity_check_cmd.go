@@ -27,18 +27,18 @@ func NewAPIVIPConnectivityCheckCmd(log logrus.FieldLogger, db *gorm.DB, connecti
 }
 
 func (c *apivipConnectivityCheckCmd) GetSteps(ctx context.Context, host *models.Host) ([]*models.Step, error) {
-	var cluster common.Cluster
-	if err := c.db.First(&cluster, "id = ?", host.ClusterID).Error; err != nil {
+	cluster, err := common.GetClusterFromDBWithVips(c.db, *host.ClusterID)
+	if err != nil {
 		c.log.WithError(err).Errorf("failed to fetch cluster %s", host.ClusterID)
 		return nil, err
 	}
 	var commonHost common.Host
-	if err := c.db.First(&commonHost, "id = ?", host.ID).Error; err != nil {
+	if err = c.db.First(&commonHost, "id = ?", host.ID).Error; err != nil {
 		c.log.WithError(err).Errorf("failed to fetch common Host %s", host.ID)
 		return nil, err
 	}
 
-	ignitionEndpointUrl, cert, err := hostutil.GetIgnitionEndpointAndCert(&cluster, host, c.log)
+	ignitionEndpointUrl, cert, err := hostutil.GetIgnitionEndpointAndCert(cluster, host, c.log)
 	if err != nil {
 		c.log.WithError(err).Errorf("failed to build Ignition Endpoint %s", host.ID)
 		return nil, err
