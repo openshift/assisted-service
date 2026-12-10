@@ -185,6 +185,7 @@ metadata:
  name: agent
  annotations:
   unsupported.agent-install.openshift.io/assisted-service-configmap: "assisted-service-config"
+  unsupported.agent-install.openshift.io/assisted-service-allow-unrestricted-image-pulls: "true"
 spec:
  databaseStorage:
   storageClassName: ${STORAGE_CLASS_NAME}
