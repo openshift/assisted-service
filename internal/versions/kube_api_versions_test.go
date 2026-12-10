@@ -405,6 +405,78 @@ var _ = Describe("GetReleaseImage", func() {
 	})
 })
 
+var _ = Describe("ValidateReleaseImageForRHCOS", func() {
+	var (
+		h           *kubeAPIVersionsHandler
+		ctx         = context.Background()
+		pullSecret  = "mypullsecret"
+		ctrl        *gomock.Controller
+		mockRelease *oc.MockRelease
+		client      client.Client
+	)
+
+	BeforeEach(func() {
+		ctrl = gomock.NewController(GinkgoT())
+		mockRelease = oc.NewMockRelease(ctrl)
+		h = &kubeAPIVersionsHandler{
+			log:            common.GetTestLog(),
+			releaseHandler: mockRelease,
+			releaseImages:  defaultReleaseImages,
+			sem:            semaphore.NewWeighted(30),
+		}
+		schemes := runtime.NewScheme()
+		utilruntime.Must(hivev1.AddToScheme(schemes))
+		client = fakeclient.NewClientBuilder().WithScheme(schemes).Build()
+		h.kubeClient = client
+	})
+
+	AfterEach(func() {
+		ctrl.Finish()
+	})
+
+	It("succeeds from the cache without inspecting ClusterImageSets", func() {
+		Expect(h.ValidateReleaseImageForRHCOS(ctx, "4.11", common.X86CPUArchitecture, pullSecret)).To(Succeed())
+	})
+
+	It("populates the cache from ClusterImageSets and retries when the cache has no match", func() {
+		releaseImageURL := "example.com/openshift-release-dev/ocp-release:4.18.4-multi"
+		h.releaseImages = models.ReleaseImages{}
+		cis := &hivev1.ClusterImageSet{
+			ObjectMeta: metav1.ObjectMeta{Name: "new-release"},
+			Spec:       hivev1.ClusterImageSetSpec{ReleaseImage: releaseImageURL},
+		}
+		Expect(client.Create(ctx, cis)).To(Succeed())
+
+		mockRelease.EXPECT().GetOpenshiftVersion(gomock.Any(), releaseImageURL, "", pullSecret).Return("4.18.4", nil).Times(1)
+		mockRelease.EXPECT().GetReleaseArchitecture(gomock.Any(), releaseImageURL, "", pullSecret).Return(
+			[]string{common.X86CPUArchitecture, common.ARM64CPUArchitecture}, nil).Times(1)
+
+		Expect(h.ValidateReleaseImageForRHCOS(ctx, "4.18", common.X86CPUArchitecture, pullSecret)).To(Succeed())
+		Expect(h.ValidateReleaseImageForRHCOS(ctx, "4.18", common.ARM64CPUArchitecture, pullSecret)).To(Succeed())
+	})
+
+	It("returns an error when ClusterImageSets still do not match after a cache refresh", func() {
+		h.releaseImages = models.ReleaseImages{}
+		Expect(h.ValidateReleaseImageForRHCOS(ctx, "4.18", common.X86CPUArchitecture, pullSecret)).NotTo(Succeed())
+	})
+
+	It("does not populate the cache when kubeClient is unset", func() {
+		h.kubeClient = nil
+		releaseImageURL := "example.com/openshift-release-dev/ocp-release:4.18.4-multi"
+		h.releaseImages = models.ReleaseImages{}
+		cis := &hivev1.ClusterImageSet{
+			ObjectMeta: metav1.ObjectMeta{Name: "new-release"},
+			Spec:       hivev1.ClusterImageSetSpec{ReleaseImage: releaseImageURL},
+		}
+		Expect(client.Create(ctx, cis)).To(Succeed())
+
+		mockRelease.EXPECT().GetOpenshiftVersion(gomock.Any(), releaseImageURL, "", pullSecret).Return("4.18.4", nil).Times(0)
+		mockRelease.EXPECT().GetReleaseArchitecture(gomock.Any(), releaseImageURL, "", pullSecret).Return(
+			[]string{common.X86CPUArchitecture, common.ARM64CPUArchitecture}, nil).Times(0)
+		Expect(h.ValidateReleaseImageForRHCOS(ctx, "4.18", common.X86CPUArchitecture, pullSecret)).NotTo(Succeed())
+	})
+})
+
 var _ = Describe("GetReleaseImageByURL", func() {
 	var (
 		h                  *kubeAPIVersionsHandler
