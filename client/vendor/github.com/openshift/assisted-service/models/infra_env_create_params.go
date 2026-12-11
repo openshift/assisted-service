@@ -28,7 +28,7 @@ type InfraEnvCreateParams struct {
 	// infra-env will trust the certificates in this bundle. Clusters formed
 	// from the hosts discovered by this infra-env will also trust the
 	// certificates in this bundle.
-	// Max Length: 65535
+	// Max Length: 1048576
 	AdditionalTrustBundle string `json:"additional_trust_bundle,omitempty"`
 
 	// If set, all hosts that register will be associated with the specified cluster.
@@ -145,7 +145,7 @@ func (m *InfraEnvCreateParams) validateAdditionalTrustBundle(formats strfmt.Regi
 		return nil
 	}
 
-	if err := validate.MaxLength("additional_trust_bundle", "body", m.AdditionalTrustBundle, 65535); err != nil {
+	if err := validate.MaxLength("additional_trust_bundle", "body", m.AdditionalTrustBundle, 1048576); err != nil {
 		return err
 	}
 

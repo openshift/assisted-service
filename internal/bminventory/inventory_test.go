@@ -9472,13 +9472,13 @@ var _ = Describe("infraEnvs", func() {
 		})
 
 		It("Invalid additional trust bundle - too long", func() {
-			bytes := make([]byte, 65536)
+			bytes := make([]byte, 1048577)
 			longString := string(bytes)
 			params := &models.InfraEnvCreateParams{
 				AdditionalTrustBundle: longString,
 			}
 			err := params.Validate(nil)
-			Expect(err.Error()).To(ContainSubstring("should be at most 65535 chars long"))
+			Expect(err.Error()).To(ContainSubstring("should be at most 1048576 chars long"))
 		})
 
 		Context("Cluster Mirror Registry", func() {
@@ -10224,13 +10224,13 @@ var _ = Describe("infraEnvs", func() {
 				Expect(i.AdditionalTrustBundle).To(Equal(""))
 			})
 			It("Update additional trust bundle - too long", func() {
-				bytes := make([]byte, 65536)
+				bytes := make([]byte, 1048577)
 				longString := string(bytes)
 				params := &models.InfraEnvUpdateParams{
 					AdditionalTrustBundle: swag.String(longString),
 				}
 				err = params.Validate(nil)
-				Expect(err.Error()).To(ContainSubstring("should be at most 65535 chars long"))
+				Expect(err.Error()).To(ContainSubstring("should be at most 1048576 chars long"))
 			})
 			It("empty mac address is rejected", func() {
 				item := &models.MacInterfaceMapItems0{
