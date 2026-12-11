@@ -95,6 +95,6 @@ function setup_and_run_load_balancer()
   ( test -z "${lb_id}" && echo "Starting load balancer ..." && \
      podman run -d --rm --dns=127.0.0.1 --net=host --privileged --name=ztp_load_balancer \
             -v ./.nginx/conf.d:/etc/nginx/conf.d \
-            quay.io/odepaz/dynamic-load-balancer:latest ) || \
+            quay.io/edge-infrastructure/dynamic-load-balancer:latest ) || \
      ! test -z "${lb_id}"
 }
