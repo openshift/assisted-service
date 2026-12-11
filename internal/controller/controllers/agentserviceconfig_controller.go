@@ -834,6 +834,21 @@ func newAssistedServiceNetworkPolicy(ctx context.Context, log logrus.FieldLogger
 				},
 			},
 		}
+
+		// On non-OpenShift clusters the ingress controller (typically in kube-system) forwards
+		// to the assisted-service backend; allow only that namespace to reach 8090.
+		if !asc.rec.IsOpenShift {
+			np.Spec.Ingress = append(np.Spec.Ingress, netv1.NetworkPolicyIngressRule{
+				From: []netv1.NetworkPolicyPeer{
+					{NamespaceSelector: &metav1.LabelSelector{
+						MatchLabels: map[string]string{corev1.LabelMetadataName: metav1.NamespaceSystem},
+					}},
+				},
+				Ports: []netv1.NetworkPolicyPort{
+					{Protocol: ptr.To(corev1.ProtocolTCP), Port: &servicePort},
+				},
+			})
+		}
 		return nil
 	}
 

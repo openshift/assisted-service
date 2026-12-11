@@ -32,6 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/tools/record"
 	apiregv1 "k8s.io/kube-aggregator/pkg/apis/apiregistration/v1"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	clnt "sigs.k8s.io/controller-runtime/pkg/client"
@@ -1351,6 +1352,47 @@ var _ = Describe("newImageServiceService", func() {
 	})
 })
 
+func expectedAssistedServiceIngressRules() []netv1.NetworkPolicyIngressRule {
+	return []netv1.NetworkPolicyIngressRule{
+		{
+			From: []netv1.NetworkPolicyPeer{
+				{PodSelector: &metav1.LabelSelector{}},
+				{NamespaceSelector: &metav1.LabelSelector{
+					MatchLabels: map[string]string{"network.openshift.io/policy-group": "ingress"},
+				}},
+			},
+			Ports: []netv1.NetworkPolicyPort{
+				{Protocol: ptr.To(corev1.ProtocolTCP), Port: &servicePort},
+				{Protocol: ptr.To(corev1.ProtocolTCP), Port: &serviceHTTPPort},
+				{Protocol: ptr.To(corev1.ProtocolTCP), Port: &intstr.IntOrString{Type: intstr.Int, IntVal: 9443}},
+			},
+		},
+		{
+			From: []netv1.NetworkPolicyPeer{
+				{NamespaceSelector: &metav1.LabelSelector{
+					MatchLabels: map[string]string{"network.openshift.io/policy-group": "monitoring"},
+				}},
+			},
+			Ports: []netv1.NetworkPolicyPort{
+				{Protocol: ptr.To(corev1.ProtocolTCP), Port: &servicePort},
+			},
+		},
+	}
+}
+
+func expectedKubeSystemIngressRule() netv1.NetworkPolicyIngressRule {
+	return netv1.NetworkPolicyIngressRule{
+		From: []netv1.NetworkPolicyPeer{
+			{NamespaceSelector: &metav1.LabelSelector{
+				MatchLabels: map[string]string{corev1.LabelMetadataName: metav1.NamespaceSystem},
+			}},
+		},
+		Ports: []netv1.NetworkPolicyPort{
+			{Protocol: ptr.To(corev1.ProtocolTCP), Port: &servicePort},
+		},
+	}
+}
+
 var _ = Describe("newAssistedServiceNetworkPolicy", func() {
 	var (
 		asc  *aiv1beta1.AgentServiceConfig
@@ -1399,6 +1441,76 @@ var _ = Describe("newAssistedServiceNetworkPolicy", func() {
 		Expect(monRule.From[0].PodSelector).To(BeNil())
 		Expect(monRule.From[0].NamespaceSelector.MatchLabels).To(HaveKeyWithValue("network.openshift.io/policy-group", "monitoring"))
 		Expect(monRule.Ports).To(HaveLen(1))
+	})
+
+	It("preserves the OpenShift ingress policy", func() {
+		ascr.IsOpenShift = true
+
+		obj, mutateFn, err := newAssistedServiceNetworkPolicy(ctx, log, ascc)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(mutateFn()).To(Succeed())
+
+		np := obj.(*netv1.NetworkPolicy)
+		Expect(np.Spec.PodSelector).To(Equal(metav1.LabelSelector{MatchLabels: map[string]string{"app": serviceName}}))
+		Expect(np.Spec.PolicyTypes).To(Equal([]netv1.PolicyType{netv1.PolicyTypeIngress}))
+		Expect(np.Spec.Egress).To(BeEmpty())
+		Expect(np.Spec.Ingress).To(ConsistOf(expectedAssistedServiceIngressRules()))
+	})
+
+	It("allows the non-OpenShift kube-system namespace only on TCP 8090", func() {
+		ascr.IsOpenShift = false
+
+		obj, mutateFn, err := newAssistedServiceNetworkPolicy(ctx, log, ascc)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(mutateFn()).To(Succeed())
+
+		np := obj.(*netv1.NetworkPolicy)
+		Expect(np.Spec.PodSelector).To(Equal(metav1.LabelSelector{MatchLabels: map[string]string{"app": serviceName}}))
+		Expect(np.Spec.PolicyTypes).To(Equal([]netv1.PolicyType{netv1.PolicyTypeIngress}))
+		Expect(np.Spec.Egress).To(BeEmpty())
+		Expect(np.Spec.Ingress).To(ConsistOf(append(expectedAssistedServiceIngressRules(), expectedKubeSystemIngressRule())))
+	})
+
+	It("updates the existing Kubernetes policy once without duplicating rules", func() {
+		ascr.IsOpenShift = false
+		asc.UID = "test-asc-uid"
+
+		preFix := &netv1.NetworkPolicy{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      serviceName,
+				Namespace: testNamespace,
+				Labels:    map[string]string{"app": serviceName},
+			},
+			Spec: netv1.NetworkPolicySpec{
+				PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": serviceName}},
+				PolicyTypes: []netv1.PolicyType{netv1.PolicyTypeIngress},
+				Ingress:     expectedAssistedServiceIngressRules(),
+			},
+		}
+		Expect(ascc.Client.Create(ctx, preFix)).To(Succeed())
+
+		key := types.NamespacedName{Name: serviceName, Namespace: testNamespace}
+		obj, mutateFn, err := newAssistedServiceNetworkPolicy(ctx, log, ascc)
+		Expect(err).ToNot(HaveOccurred())
+		result, err := controllerutil.CreateOrUpdate(ctx, ascc.Client, obj, mutateFn)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(result).To(Equal(controllerutil.OperationResultUpdated))
+
+		found := &netv1.NetworkPolicy{}
+		Expect(ascc.Client.Get(ctx, key, found)).To(Succeed())
+		Expect(found.Spec.Ingress).To(ConsistOf(append(expectedAssistedServiceIngressRules(), expectedKubeSystemIngressRule())))
+		Expect(metav1.IsControlledBy(found, asc)).To(BeTrue())
+		Expect(found.Labels).To(HaveKeyWithValue("app", serviceName))
+
+		obj2, mutateFn2, err := newAssistedServiceNetworkPolicy(ctx, log, ascc)
+		Expect(err).ToNot(HaveOccurred())
+		result2, err := controllerutil.CreateOrUpdate(ctx, ascc.Client, obj2, mutateFn2)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(result2).To(Equal(controllerutil.OperationResultNone))
+
+		foundAgain := &netv1.NetworkPolicy{}
+		Expect(ascc.Client.Get(ctx, key, foundAgain)).To(Succeed())
+		Expect(foundAgain.Spec.Ingress).To(ConsistOf(found.Spec.Ingress))
 	})
 })
 
