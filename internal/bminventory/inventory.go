@@ -5032,10 +5032,11 @@ func validateProxySettings(httpProxy, httpsProxy, noProxy, ocpVersion *string) e
 
 // validateClusterArchitectureAndVersion validates if architecture specified inside Infraenv matches one
 // specified for the cluster. For single-arch clusters the validation needs to only compare values
-// of the params. For multiarch cluster we want to see if the multiarch release image contains the
-// the architecture specifically requested by the InfraEnv. We don't need to explicitly validate if
-// the OS image exists because if not, this will be detected by the function generating the ISO.
-func validateClusterArchitectureAndVersion(v versions.Handler, c *common.Cluster, cpuArch, ocpVersion string) error {
+// of the params. For multiarch cluster we want to see if a release image exists that contains the
+// architecture specifically requested by the InfraEnv. We don't need to
+// explicitly validate if the OS image exists because if not, this will be detected by the function
+// generating the ISO.
+func validateClusterArchitectureAndVersion(ctx context.Context, v versions.Handler, c *common.Cluster, cpuArch, ocpVersion, pullSecret string) error {
 	// For late-binding we don't know the cluster yet
 	if c == nil {
 		return nil
@@ -5048,7 +5049,7 @@ func validateClusterArchitectureAndVersion(v versions.Handler, c *common.Cluster
 			return errors.Errorf("Specified CPU architecture (%s) doesn't match the cluster (%s)", cpuArch, c.CPUArchitecture)
 		}
 	} else {
-		if err := v.ValidateReleaseImageForRHCOS(ocpVersion, cpuArch); err != nil {
+		if _, err := v.GetReleaseImage(ctx, ocpVersion, cpuArch, pullSecret); err != nil {
 			return err
 		}
 	}
@@ -5496,7 +5497,7 @@ func (b *bareMetalInventory) getOsImageOpenshiftVersion(openshiftVersion, cpuArc
 func (b *bareMetalInventory) validateInfraEnvCreateParams(ctx context.Context, params installer.RegisterInfraEnvParams, cluster *common.Cluster) error {
 	var err error
 
-	if err = validateClusterArchitectureAndVersion(b.versionsHandler, cluster, params.InfraenvCreateParams.CPUArchitecture, params.InfraenvCreateParams.OpenshiftVersion); err != nil {
+	if err = validateClusterArchitectureAndVersion(ctx, b.versionsHandler, cluster, params.InfraenvCreateParams.CPUArchitecture, params.InfraenvCreateParams.OpenshiftVersion, swag.StringValue(params.InfraenvCreateParams.PullSecret)); err != nil {
 		return err
 	}
 
@@ -5780,7 +5781,11 @@ func (b *bareMetalInventory) UpdateInfraEnvInternal(ctx context.Context, params 
 			return common.NewApiError(http.StatusBadRequest, err)
 		}
 
-		if err = validateClusterArchitectureAndVersion(b.versionsHandler, cluster, infraEnv.CPUArchitecture, openshiftVersion); err != nil {
+		pullSecret := infraEnv.PullSecret
+		if params.InfraEnvUpdateParams.PullSecret != "" {
+			pullSecret = params.InfraEnvUpdateParams.PullSecret
+		}
+		if err = validateClusterArchitectureAndVersion(ctx, b.versionsHandler, cluster, infraEnv.CPUArchitecture, openshiftVersion, pullSecret); err != nil {
 			return err
 		}
 		if err = featuresupport.ValidateIncompatibleFeatures(log, infraEnv.CPUArchitecture, cluster, &infraEnv.InfraEnv, params.InfraEnvUpdateParams); err != nil {

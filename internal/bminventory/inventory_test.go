@@ -9350,8 +9350,8 @@ var _ = Describe("infraEnvs", func() {
 			err := db.Create(&cluster).Error
 			Expect(err).ShouldNot(HaveOccurred())
 
-			mockVersions.EXPECT().ValidateReleaseImageForRHCOS(gomock.Any(), gomock.Any()).Return(
-				errors.Errorf("chocobomb-architecture is a nonsense architecture")).Times(1)
+			mockVersions.EXPECT().GetReleaseImage(gomock.Any(), MinimalOpenShiftVersionForNoneHA, "chocobomb-architecture", fakePullSecret).Return(
+				nil, errors.Errorf("chocobomb-architecture is a nonsense architecture")).Times(1)
 			mockEvents.EXPECT().SendInfraEnvEvent(ctx, eventstest.NewEventMatcher(
 				eventstest.WithNameMatcher(eventgen.InfraEnvRegistrationFailedEventName))).Times(1)
 
@@ -9365,6 +9365,41 @@ var _ = Describe("infraEnvs", func() {
 				},
 			})
 			Expect(reply).To(BeAssignableToTypeOf(common.NewApiError(http.StatusBadRequest, errors.Errorf(""))))
+		})
+
+		It("create with multiarch Cluster and matching release image", func() {
+			MinimalOpenShiftVersionForNoneHA := "4.8.0-fc.0"
+
+			clusterID := strfmt.UUID(uuid.New().String())
+			cluster := common.Cluster{Cluster: models.Cluster{
+				ID:               &clusterID,
+				OpenshiftVersion: MinimalOpenShiftVersionForNoneHA,
+				CPUArchitecture:  common.MultiCPUArchitecture,
+				Platform:         &models.Platform{Type: models.NewPlatformType(models.PlatformTypeBaremetal)},
+			}}
+			err := db.Create(&cluster).Error
+			Expect(err).ShouldNot(HaveOccurred())
+
+			mockVersions.EXPECT().GetReleaseImage(gomock.Any(), MinimalOpenShiftVersionForNoneHA, common.X86CPUArchitecture, fakePullSecret).Return(
+				common.TestDefaultConfig.ReleaseImage, nil).Times(1)
+			mockUsageReports()
+			mockInfraEnvRegisterSuccess()
+			mockEvents.EXPECT().SendInfraEnvEvent(ctx, eventstest.NewEventMatcher(
+				eventstest.WithNameMatcher(eventgen.InfraEnvRegisteredEventName))).Times(1)
+
+			reply := bm.RegisterInfraEnv(ctx, installer.RegisterInfraEnvParams{
+				InfraenvCreateParams: &models.InfraEnvCreateParams{
+					Name:             swag.String("some-infra-env-name"),
+					OpenshiftVersion: MinimalOpenShiftVersionForNoneHA,
+					PullSecret:       swag.String(fakePullSecret),
+					ClusterID:        &clusterID,
+					CPUArchitecture:  common.X86CPUArchitecture,
+				},
+			})
+			Expect(reflect.TypeOf(reply)).Should(Equal(reflect.TypeOf(installer.NewRegisterInfraEnvCreated())))
+			actual := reply.(*installer.RegisterInfraEnvCreated)
+			Expect(*actual.Payload.Name).To(Equal("some-infra-env-name"))
+			Expect(actual.Payload.CPUArchitecture).To(Equal(common.X86CPUArchitecture))
 		})
 
 		It("Invalid Ignition - too recent", func() {
