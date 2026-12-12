@@ -361,13 +361,13 @@ arches:
     name: kbd-misc
     evr: 2.0.4-11.el8_10.1
     sourcerpm: kbd-2.0.4-11.el8_10.1.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/aarch64/baseos/os/Packages/k/kernel-headers-4.18.0-553.193.1.el8_10.aarch64.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/aarch64/baseos/os/Packages/k/kernel-headers-4.18.0-553.197.1.el8_10.aarch64.rpm
     repoid: rhel-8-for-aarch64-baseos-rpms
-    size: 12577428
-    checksum: sha256:370717d43653bc6fff62e1d75a3132973ed0a9240b91be003ef9f0b2c37c471d
+    size: 12590252
+    checksum: sha256:dee22d47a681db7dfdc8783ab27430525d4849c46c3b3a06fd7336849df6a0d2
     name: kernel-headers
-    evr: 4.18.0-553.193.1.el8_10
-    sourcerpm: kernel-4.18.0-553.193.1.el8_10.src.rpm
+    evr: 4.18.0-553.197.1.el8_10
+    sourcerpm: kernel-4.18.0-553.197.1.el8_10.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel8/8/aarch64/baseos/os/Packages/k/keyutils-libs-devel-1.5.10-9.el8.aarch64.rpm
     repoid: rhel-8-for-aarch64-baseos-rpms
     size: 49180
@@ -909,10 +909,10 @@ arches:
     sourcerpm: nmstate-1.4.6-4.el8_10.src.rpm
   source: []
   module_metadata:
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/aarch64/appstream/os/repodata/be95d4fd9c6ddc91eeba64ef3252dba03cee016da8207a4d98de4f00a0887035-modules.yaml.gz
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/aarch64/appstream/os/repodata/665371351f464d625943d8666009ce59a6e7edef8d435ff52774831a350f33f0-modules.yaml.gz
     repoid: rhel-8-for-aarch64-appstream-rpms
-    size: 882746
-    checksum: sha256:be95d4fd9c6ddc91eeba64ef3252dba03cee016da8207a4d98de4f00a0887035
+    size: 883144
+    checksum: sha256:665371351f464d625943d8666009ce59a6e7edef8d435ff52774831a350f33f0
 - arch: ppc64le
   packages:
   - url: https://cdn.redhat.com/content/dist/layered/rhel8/ppc64le/rhocp/4.17/os/Packages/o/openshift-clients-4.17.0-202610221631.p2.g28d0040.assembly.stream.el8.ppc64le.rpm
@@ -1272,13 +1272,13 @@ arches:
     name: kbd-misc
     evr: 2.0.4-11.el8_10.1
     sourcerpm: kbd-2.0.4-11.el8_10.1.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/ppc64le/baseos/os/Packages/k/kernel-headers-4.18.0-553.193.1.el8_10.ppc64le.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/ppc64le/baseos/os/Packages/k/kernel-headers-4.18.0-553.197.1.el8_10.ppc64le.rpm
     repoid: rhel-8-for-ppc64le-baseos-rpms
-    size: 12596732
-    checksum: sha256:62fa8f1ae04e284582e6277a58041c4725312264bbc912a44949e87ae7870668
+    size: 12609492
+    checksum: sha256:95c92bf6b969c699aba03c4fab6adf12fadf419352fdb60f9a221ba994c08b32
     name: kernel-headers
-    evr: 4.18.0-553.193.1.el8_10
-    sourcerpm: kernel-4.18.0-553.193.1.el8_10.src.rpm
+    evr: 4.18.0-553.197.1.el8_10
+    sourcerpm: kernel-4.18.0-553.197.1.el8_10.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel8/8/ppc64le/baseos/os/Packages/k/keyutils-libs-devel-1.5.10-9.el8.ppc64le.rpm
     repoid: rhel-8-for-ppc64le-baseos-rpms
     size: 49200
@@ -1820,10 +1820,10 @@ arches:
     sourcerpm: nmstate-1.4.6-4.el8_10.src.rpm
   source: []
   module_metadata:
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/ppc64le/appstream/os/repodata/d2e6e5870d33076a33730e429851b6ceb802eae4db0103e586b5559495d7f005-modules.yaml.gz
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/ppc64le/appstream/os/repodata/a0b9203ac8a91d8ec281cf5bcd74e53c0939dc58c9f0e77136d7b19f6fef4f58-modules.yaml.gz
     repoid: rhel-8-for-ppc64le-appstream-rpms
-    size: 879878
-    checksum: sha256:d2e6e5870d33076a33730e429851b6ceb802eae4db0103e586b5559495d7f005
+    size: 880271
+    checksum: sha256:a0b9203ac8a91d8ec281cf5bcd74e53c0939dc58c9f0e77136d7b19f6fef4f58
 - arch: s390x
   packages:
   - url: https://cdn.redhat.com/content/dist/layered/rhel8/s390x/rhocp/4.17/os/Packages/o/openshift-clients-4.17.0-202610221631.p2.g28d0040.assembly.stream.el8.s390x.rpm
@@ -2183,13 +2183,13 @@ arches:
     name: kbd-misc
     evr: 2.0.4-11.el8_10.1
     sourcerpm: kbd-2.0.4-11.el8_10.1.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/s390x/baseos/os/Packages/k/kernel-headers-4.18.0-553.193.1.el8_10.s390x.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/s390x/baseos/os/Packages/k/kernel-headers-4.18.0-553.197.1.el8_10.s390x.rpm
     repoid: rhel-8-for-s390x-baseos-rpms
-    size: 12603916
-    checksum: sha256:07195de2b138b1b64fb5f420d6ba70ab7634de5d5e33b0e6ec16adf075a389f3
+    size: 12617468
+    checksum: sha256:2a1d964a1f0dc1076e0c2fd55719ff041021f488df332863198dec946d18348d
     name: kernel-headers
-    evr: 4.18.0-553.193.1.el8_10
-    sourcerpm: kernel-4.18.0-553.193.1.el8_10.src.rpm
+    evr: 4.18.0-553.197.1.el8_10
+    sourcerpm: kernel-4.18.0-553.197.1.el8_10.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel8/8/s390x/baseos/os/Packages/k/keyutils-libs-devel-1.5.10-9.el8.s390x.rpm
     repoid: rhel-8-for-s390x-baseos-rpms
     size: 49208
@@ -2731,10 +2731,10 @@ arches:
     sourcerpm: nmstate-1.4.6-4.el8_10.src.rpm
   source: []
   module_metadata:
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/s390x/appstream/os/repodata/d8b78690f531b0c787895dab9496ca8cfc9211413113614081285d4602c00438-modules.yaml.gz
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/s390x/appstream/os/repodata/674866acbefbe41b69963ff0a515abb21f0e4ad58a522069e839034c5c1b3807-modules.yaml.gz
     repoid: rhel-8-for-s390x-appstream-rpms
-    size: 881976
-    checksum: sha256:d8b78690f531b0c787895dab9496ca8cfc9211413113614081285d4602c00438
+    size: 882381
+    checksum: sha256:674866acbefbe41b69963ff0a515abb21f0e4ad58a522069e839034c5c1b3807
 - arch: x86_64
   packages:
   - url: https://cdn.redhat.com/content/dist/layered/rhel8/x86_64/rhocp/4.17/os/Packages/o/openshift-clients-4.17.0-202610221631.p2.g28d0040.assembly.stream.el8.x86_64.rpm
@@ -3094,13 +3094,13 @@ arches:
     name: kbd-misc
     evr: 2.0.4-11.el8_10.1
     sourcerpm: kbd-2.0.4-11.el8_10.1.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/x86_64/baseos/os/Packages/k/kernel-headers-4.18.0-553.193.1.el8_10.x86_64.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/x86_64/baseos/os/Packages/k/kernel-headers-4.18.0-553.197.1.el8_10.x86_64.rpm
     repoid: rhel-8-for-x86_64-baseos-rpms
-    size: 12609092
-    checksum: sha256:7d4d9144e2051859760d24c2bb3e34cd6a70819d7ca188d0045645b867aff143
+    size: 12621984
+    checksum: sha256:777960bcde39dca6bbbcd11e92b404b470e8c8455e9b5e9278e0ab2521c9a14d
     name: kernel-headers
-    evr: 4.18.0-553.193.1.el8_10
-    sourcerpm: kernel-4.18.0-553.193.1.el8_10.src.rpm
+    evr: 4.18.0-553.197.1.el8_10
+    sourcerpm: kernel-4.18.0-553.197.1.el8_10.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel8/8/x86_64/baseos/os/Packages/k/keyutils-libs-devel-1.5.10-9.el8.x86_64.rpm
     repoid: rhel-8-for-x86_64-baseos-rpms
     size: 49216
@@ -3621,7 +3621,7 @@ arches:
     sourcerpm: nmstate-1.4.6-4.el8_10.src.rpm
   source: []
   module_metadata:
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/x86_64/appstream/os/repodata/cab8a3819b963dcd3a778dae89459a61c637ceba8b169aa2cebc6568212491f8-modules.yaml.gz
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/x86_64/appstream/os/repodata/4f1f338171e496281639a79b7ee24b6efd7ccbd6945e3126b14e20cd529a8f8c-modules.yaml.gz
     repoid: rhel-8-for-x86_64-appstream-rpms
-    size: 908206
-    checksum: sha256:cab8a3819b963dcd3a778dae89459a61c637ceba8b169aa2cebc6568212491f8
+    size: 908372
+    checksum: sha256:4f1f338171e496281639a79b7ee24b6efd7ccbd6945e3126b14e20cd529a8f8c
