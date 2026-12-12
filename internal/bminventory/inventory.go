@@ -3781,8 +3781,20 @@ func (b *bareMetalInventory) listClustersInternal(ctx context.Context, params in
 		return nil, common.NewApiError(http.StatusInternalServerError, err)
 	}
 
+	// Memoize per-resource authorization decisions for the lifetime of this
+	// request so listing many clusters does not issue one AMS review per row.
+	ctx = auth.ContextWithAccessReviewCache(ctx)
+
 	// we need to fetch Hosts association to allow AfterFind hook to run
 	for _, c := range dbClusters {
+		allowed, err := b.authzHandler.HasAccessTo(ctx, c, auth.ReadAction)
+		if err != nil {
+			log.WithError(err).Errorf("Failed to authorize cluster %s for listing", c.ID)
+			return nil, common.NewApiError(http.StatusInternalServerError, err)
+		}
+		if !allowed {
+			continue
+		}
 		if !params.WithHosts {
 			c.Hosts = []*models.Host{}
 		}
@@ -5193,7 +5205,19 @@ func (b *bareMetalInventory) ListInfraEnvsInternal(ctx context.Context, clusterI
 		return nil, err
 	}
 
+	// Memoize per-resource authorization decisions for the lifetime of this
+	// request so listing many infra-envs does not issue one AMS review per row.
+	ctx = auth.ContextWithAccessReviewCache(ctx)
+
 	for _, i := range dbInfraEnvs {
+		allowed, err := b.authzHandler.HasAccessTo(ctx, i, auth.ReadAction)
+		if err != nil {
+			log.WithError(err).Errorf("Failed to authorize infra-env %s for listing", i.ID)
+			return nil, err
+		}
+		if !allowed {
+			continue
+		}
 		infraEnvs = append(infraEnvs, &i.InfraEnv)
 	}
 	return infraEnvs, nil
@@ -5271,6 +5295,23 @@ func (b *bareMetalInventory) handlerClusterInfoOnRegisterInfraEnv(
 	return nil
 }
 
+func (b *bareMetalInventory) getInfraEnvRegistrationCluster(ctx context.Context, clusterID *strfmt.UUID) (*common.Cluster, error) {
+	if clusterID == nil {
+		return nil, nil
+	}
+	cluster, err := b.GetClusterInternal(ctx, installer.V2GetClusterParams{ClusterID: *clusterID})
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, common.NewApiError(http.StatusNotFound, errors.Errorf("Cluster ID %s does not exist", clusterID))
+		}
+		return nil, common.NewApiError(http.StatusInternalServerError, err)
+	}
+	if err = b.checkUpdateAccessToObj(ctx, cluster, "cluster", clusterID); err != nil {
+		return nil, err
+	}
+	return cluster, nil
+}
+
 func (b *bareMetalInventory) RegisterInfraEnvInternal(ctx context.Context, kubeKey *types.NamespacedName, mirrorRegistryConfiguration *common.MirrorRegistryConfiguration, params installer.RegisterInfraEnvParams) (*common.InfraEnv, error) {
 
 	var infraEnv common.InfraEnv
@@ -5291,24 +5332,31 @@ func (b *bareMetalInventory) RegisterInfraEnvInternal(ctx context.Context, kubeK
 	log.Infof("Register infraenv: %s with id %s", swag.StringValue(params.InfraenvCreateParams.Name), id)
 
 	var err error
+
+	// Unbound infra-env registration (late binding) stays restricted to callers
+	// holding the global cluster-creation right. Registration bound to a cluster is
+	// authorized against that cluster inside the transaction, so a delegated
+	// engineer can create an infra-env bound to a cluster they may edit without the
+	// global create right. See the cluster-draft-access-delegation enhancement.
+	if params.InfraenvCreateParams.ClusterID == nil {
+		var allowedToCreate bool
+		if allowedToCreate, err = b.authzHandler.AllowedToUseAssistedInstaller(ctx); err != nil {
+			return nil, common.NewApiError(http.StatusInternalServerError, err)
+		}
+		if !allowedToCreate {
+			return nil, common.NewInfraError(http.StatusForbidden,
+				errors.Errorf("User %s is not authorized to register an unbound infra-env", ocm.UserNameFromContext(ctx)))
+		}
+	}
+
 	err = b.db.Transaction(func(tx *gorm.DB) error {
 		params = b.setDefaultRegisterInfraEnvParams(ctx, params)
 
 		var cluster *common.Cluster
 		clusterId := params.InfraenvCreateParams.ClusterID
-		if clusterId != nil {
-			cluster, err = b.GetClusterInternal(ctx, installer.V2GetClusterParams{ClusterID: *clusterId})
-			if err != nil {
-				if errors.Is(err, gorm.ErrRecordNotFound) {
-					err = errors.Errorf("Cluster ID %s does not exist", clusterId.String())
-					return common.NewApiError(http.StatusNotFound, err)
-				}
-				return common.NewApiError(http.StatusInternalServerError, err)
-			}
-
-			if err = b.checkUpdateAccessToObj(ctx, cluster, "cluster", clusterId); err != nil {
-				return err
-			}
+		cluster, err = b.getInfraEnvRegistrationCluster(ctx, clusterId)
+		if err != nil {
+			return err
 		}
 
 		// The OpenShift installer validation code for the additional trust bundle
@@ -7416,8 +7464,14 @@ func (b *bareMetalInventory) getBoundClusterForUpdate(db *gorm.DB, infraEnv *com
 // users who are only allowed to read.
 func (b *bareMetalInventory) checkUpdateAccessToObj(ctx context.Context, obj interface{}, objType string, objId *strfmt.UUID) error {
 	canWrite, err1 := b.authzHandler.HasAccessTo(ctx, obj, auth.UpdateAction)
+	if err1 != nil {
+		return common.NewApiError(http.StatusInternalServerError, err1)
+	}
 	if !canWrite {
 		canRead, err2 := b.authzHandler.HasAccessTo(ctx, obj, auth.ReadAction)
+		if err2 != nil {
+			return common.NewApiError(http.StatusInternalServerError, err2)
+		}
 		if !canRead {
 			msg := "Object Not Found"
 			b.log.WithError(err2).Error(msg)

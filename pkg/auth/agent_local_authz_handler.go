@@ -44,6 +44,10 @@ func (a *AgentLocalAuthzHandler) HasOrgBasedCapability(ctx context.Context, capa
 	return true, nil
 }
 
+func (a *AgentLocalAuthzHandler) AllowedToUseAssistedInstaller(ctx context.Context) (bool, error) {
+	return true, nil
+}
+
 func (a *AgentLocalAuthzHandler) SetMetrics(metricsAPI metrics.API) {}
 
 func (a *AgentLocalAuthzHandler) authorizerMiddleware(request *http.Request) error {
