@@ -102,13 +102,13 @@ arches:
     name: glibc-devel
     evr: 2.34-290.el9_9.2
     sourcerpm: glibc-2.34-290.el9_9.2.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/k/kernel-headers-5.14.0-741.33.1.el9_9.aarch64.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/k/kernel-headers-5.14.0-741.35.1.el9_9.aarch64.rpm
     repoid: rhel-9-for-aarch64-appstream-rpms
-    size: 2789461
-    checksum: sha256:bf09e5eb9770721a520cb586a4dc03018c1bcded8df8b8ec5ea1db8f41d1e6c6
+    size: 2808493
+    checksum: sha256:6413a328795a0b62a88f9b9740d28b0020fd6fbc93472f803d9506f2c6725491
     name: kernel-headers
-    evr: 5.14.0-741.33.1.el9_9
-    sourcerpm: kernel-5.14.0-741.33.1.el9_9.src.rpm
+    evr: 5.14.0-741.35.1.el9_9
+    sourcerpm: kernel-5.14.0-741.35.1.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/l/libasan-11.5.0-17.el9_9.aarch64.rpm
     repoid: rhel-9-for-aarch64-appstream-rpms
     size: 411765
@@ -1114,13 +1114,13 @@ arches:
     name: glibc-devel
     evr: 2.34-290.el9_9.2
     sourcerpm: glibc-2.34-290.el9_9.2.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/k/kernel-headers-5.14.0-741.33.1.el9_9.ppc64le.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/k/kernel-headers-5.14.0-741.35.1.el9_9.ppc64le.rpm
     repoid: rhel-9-for-ppc64le-appstream-rpms
-    size: 2813277
-    checksum: sha256:e1ce652d76109d0cea119f54b4c3f23c62f493569b1239c63048ce89fd78d4f9
+    size: 2832317
+    checksum: sha256:6e2cc1e8cbff6e31f659972785c0b6591f8970a1544ce0537bde9abb5d9c267b
     name: kernel-headers
-    evr: 5.14.0-741.33.1.el9_9
-    sourcerpm: kernel-5.14.0-741.33.1.el9_9.src.rpm
+    evr: 5.14.0-741.35.1.el9_9
+    sourcerpm: kernel-5.14.0-741.35.1.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/l/libasan-11.5.0-17.el9_9.ppc64le.rpm
     repoid: rhel-9-for-ppc64le-appstream-rpms
     size: 443877
@@ -2133,13 +2133,13 @@ arches:
     name: glibc-headers
     evr: 2.34-290.el9_9.2
     sourcerpm: glibc-2.34-290.el9_9.2.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/k/kernel-headers-5.14.0-741.33.1.el9_9.s390x.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/k/kernel-headers-5.14.0-741.35.1.el9_9.s390x.rpm
     repoid: rhel-9-for-s390x-appstream-rpms
-    size: 2819493
-    checksum: sha256:a1c57c110c632093c4bc151db5af33842fc416f6f6e9fafe4344ca9844802993
+    size: 2838493
+    checksum: sha256:6fd39a581195c99134a0cbe807098d299159311fd76e083a8a097e2b19962e66
     name: kernel-headers
-    evr: 5.14.0-741.33.1.el9_9
-    sourcerpm: kernel-5.14.0-741.33.1.el9_9.src.rpm
+    evr: 5.14.0-741.35.1.el9_9
+    sourcerpm: kernel-5.14.0-741.35.1.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/l/libasan-11.5.0-17.el9_9.s390x.rpm
     repoid: rhel-9-for-s390x-appstream-rpms
     size: 413986
@@ -3152,13 +3152,13 @@ arches:
     name: glibc-headers
     evr: 2.34-290.el9_9.2
     sourcerpm: glibc-2.34-290.el9_9.2.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/k/kernel-headers-5.14.0-741.33.1.el9_9.x86_64.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/k/kernel-headers-5.14.0-741.35.1.el9_9.x86_64.rpm
     repoid: rhel-9-for-x86_64-appstream-rpms
-    size: 2828717
-    checksum: sha256:e526c0ab0dee3bb2a2ce66efcab9191121a943e43ea10a4fe0407ba0a7f32ce1
+    size: 2847785
+    checksum: sha256:91f842c4e22b497c0cde433fb5057c07d369370df68a3c4d180abc082612a78c
     name: kernel-headers
-    evr: 5.14.0-741.33.1.el9_9
-    sourcerpm: kernel-5.14.0-741.33.1.el9_9.src.rpm
+    evr: 5.14.0-741.35.1.el9_9
+    sourcerpm: kernel-5.14.0-741.35.1.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/l/libmpc-1.2.1-4.el9.x86_64.rpm
     repoid: rhel-9-for-x86_64-appstream-rpms
     size: 66075
