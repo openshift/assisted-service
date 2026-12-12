@@ -1,0 +1,323 @@
+---
+title: generated-ssh-keys
+authors:
+  - "@yoavsc0302"
+creation-date: 2026-12-07
+last-updated: 2026-12-09
+---
+
+# Generated SSH Keys for InfraEnvs and Clusters
+
+## Summary
+
+Users of the assisted Kubernetes API provide SSH public keys themselves: an
+InfraEnv's [`sshAuthorizedKey`][infraenv-key] goes into the discovery image,
+and an AgentClusterInstall's [`sshPublicKey`][aci-key] goes onto the installed
+nodes. Because a key per cluster must be made and managed by hand, some users
+share one keypair across all their clusters, so one leak exposes all of them.
+
+This enhancement lets users ask for a generated keypair instead. An annotation
+on an InfraEnv or an AgentClusterInstall names a Secret in the same namespace.
+If the Secret does not exist, the controller generates a keypair and stores it
+there. If it exists, the controller uses the public key in it. The Secret name
+is reported in the object's status. InfraEnv keys and cluster keys are
+independent: neither object reads the other's key.
+
+## Motivation
+
+Today a user who wants a unique key per cluster has to generate a keypair for
+every InfraEnv and cluster, keep the private keys safe, and copy each public
+key into the right resource. A hub can manage many clusters, so this work
+repeats for every one of them. This manual work is why some users fall back to
+one shared keypair, and with one shared key a single leak exposes every cluster
+that uses it.
+
+The hub already stores credentials for each cluster: the controller creates
+[Secrets with the admin kubeconfig and password][credential-secrets] in the
+cluster's namespace. A generated SSH private key can be stored the same way, so
+it is protected by the same Kubernetes RBAC as those credentials.
+
+InfraEnvs and clusters often belong to different personas: with
+[late binding][late-binding], an infrastructure admin creates InfraEnvs and
+boots hosts, and a cluster creator later binds them to clusters. Each already
+sets its own key today, so generated keys keep the two separate.
+
+### Goals
+
+- A user can get a unique SSH keypair for an InfraEnv or a cluster without
+  generating it themselves.
+- It works with early binding, late binding, and any number of InfraEnvs per
+  cluster.
+- The infrastructure admin's key and the cluster creator's key can be kept
+  apart with standard RBAC.
+- A user can tell from the InfraEnv's or AgentClusterInstall's status which
+  Secret the key came from, and whether the controller could read a valid key
+  from it and, if not, why.
+- Nothing changes for users who set keys in the spec.
+
+### Non-Goals
+
+- Generating keys through the REST API. SaaS users provide keys through the
+  API and UI, and storing private keys in the service database would make the
+  service a holder of user private keys.
+- Replacing the key on clusters that are already installed or imported,
+  including clusters that share one key today, and rotating keys later. After
+  installation the key lives in the cluster's own MachineConfigs, and hosts
+  added on day 2 get it from there.
+- Sharing one generated key between an InfraEnv and a cluster automatically.
+
+## Proposal
+
+Add one annotation on InfraEnvs and AgentClusterInstalls, read by the
+InfraEnv controller and the ClusterDeployments controller, and report the
+result in two new status items on both: the `sshKeySecretRef` field and the
+`SSHKeySecretAvailable` condition. For example, this AgentClusterInstall
+names a Secret (an InfraEnv uses the same annotation):
+
+```yaml
+apiVersion: extensions.hive.openshift.io/v1beta1
+kind: AgentClusterInstall
+metadata:
+  name: my-cluster
+  namespace: my-cluster
+  annotations:
+    agent-install.openshift.io/ssh-key-secret-name: cluster-ssh-key  # <-- added by this feature
+```
+
+The named Secret, in the same namespace, holds the keypair:
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: cluster-ssh-key
+  namespace: my-cluster
+type: kubernetes.io/ssh-auth
+data:
+  ssh-privatekey: <base64>   # required by the Secret type
+  ssh-publickey: <base64>    # required by this feature
+```
+
+The controller stores the public key in the service exactly like a spec key
+today, so it reaches the discovery image or the [install config][installcfg].
+The controller never writes it into the spec. It never reads `ssh-privatekey`
+either, because only the public key goes to the hosts. A generated Secret
+always holds a matching pair. In a Secret the user creates, making sure the
+two keys match is the user's responsibility.
+
+The controller reports the result in the status of the annotated object. For
+the AgentClusterInstall above, after the controller generated the Secret:
+
+```yaml
+status:
+  sshKeySecretRef:                # <-- added by this feature
+    name: cluster-ssh-key
+  conditions:
+  - type: SSHKeySecretAvailable   # <-- added by this feature
+    status: "True"
+    reason: SecretGenerated
+    message: The SSH keypair was generated and stored in Secret cluster-ssh-key
+```
+
+`sshKeySecretRef` names the Secret the key came from. The condition says
+whether the controller could read a valid key from it and, if not, why.
+
+On each reconcile of an annotated object, the controller picks the key and
+reports it in the status:
+
+| Situation | Public key sent to the hosts | Status condition `SSHKeySecretAvailable` |
+| --- | --- | --- |
+| Spec key is set | The spec key. The annotation is ignored | Not set |
+| Secret does not exist yet | A new ECDSA P-256 keypair (accepted in FIPS mode, unlike ed25519), stored in a new Secret with both fields | True, `SecretGenerated` |
+| Secret exists | Its `ssh-publickey` | True, `SecretFound` |
+| Secret was deleted after the controller took the key from it (`status.sshKeySecretRef` already names it) | The current key. No new key, because the user may still use it | False, `SecretNotFound` |
+| Secret has no valid `ssh-publickey` | The current key, if any | False, `SecretInvalid` |
+
+### User Stories
+
+#### Story 1: One key per cluster
+
+As a cluster creator, I want each of my clusters to get its own SSH key without
+generating keys myself, and to find its private key where I find the cluster's
+other credentials, so that a leaked key exposes only one cluster.
+
+#### Story 2: Generated discovery key
+
+As an infrastructure admin, I want a generated discovery SSH key for my
+InfraEnvs, so that I can debug hosts in discovery without generating keys or
+reusing a key from elsewhere.
+
+#### Story 3: Separate keys per persona
+
+As an infrastructure admin, I want my discovery key and the cluster creators'
+keys to be separate, so that neither of us has to share a private key with the
+other.
+
+### Implementation Details/Notes/Constraints
+
+#### End-to-end flow
+
+1. The infrastructure admin creates an InfraEnv with
+   `agent-install.openshift.io/ssh-key-secret-name: discovery-ssh-key`.
+2. The InfraEnv controller generates `discovery-ssh-key`, builds the discovery
+   image with its public key, and reports the Secret in status.
+3. Hosts boot the image and register as Agents. The admin reads the private
+   key from `discovery-ssh-key` to debug a host in discovery.
+4. The cluster creator creates a ClusterDeployment and an AgentClusterInstall
+   with `agent-install.openshift.io/ssh-key-secret-name: cluster-ssh-key`. The
+   ClusterDeployments controller generates `cluster-ssh-key`.
+5. The cluster creator binds Agents to the cluster. The hosts keep running the
+   discovery image and keep the discovery key.
+6. Installation writes the public key of `cluster-ssh-key` into the install
+   config. Installed nodes trust only the cluster key.
+7. The cluster creator reads the private key from `cluster-ssh-key` to reach
+   the nodes.
+
+With early binding, step 5 happens when the Agents register.
+
+#### Editing the Secret
+
+Users can edit the Secret, for example to replace a leaked key.
+
+- **InfraEnv:** editing the Secret behaves exactly like editing
+  `sshAuthorizedKey` today. The new key [marks the image for
+  regeneration][image-regen], and hosts managed by a BareMetalHost that is not
+  `provisioned` [reboot into the new image][bmh-reboot]. Manually booted hosts
+  keep the old key until they boot the new image.
+- **AgentClusterInstall:** the controller follows the Secret until installation
+  starts. Later changes do not reach the nodes, because the install config is
+  already written.
+
+#### Sharing and ownership
+
+Objects in one namespace can name the same Secret and share a key, for example
+the per-node InfraEnvs of one cluster. Objects in different namespaces cannot,
+because the Secret is always read from the object's own namespace.
+
+Like pull secrets, the Secret carries the `agent-install.openshift.io/watch`
+label, so the controllers can watch it, and the
+`cluster.open-cluster-management.io/backup` label, so hub backups include it.
+
+- **Generated Secret:** created with both labels and with an owner reference to
+  every object that uses it, so it is deleted with the last of them.
+- **Secret the user created:** the controller only adds the two labels. It
+  adds no owner reference and never deletes the Secret.
+
+If two objects try to create the same Secret at once, the one that gets
+`AlreadyExists` reads the Secret and uses it.
+
+#### Relevant scenarios
+
+| Scenario | Behavior |
+| --- | --- |
+| REST API | Not covered (non-goal) |
+| Kubernetes API | Supported, through the annotation on InfraEnvs and AgentClusterInstalls |
+| Early binding (bind-on-discovery) | InfraEnv key in the discovery image, cluster key on the nodes |
+| Late binding | The InfraEnv generates its key without a cluster. A host has the InfraEnv's key while it runs the discovery image, also after it is unbound, and its cluster's key once installed |
+| Many InfraEnvs per cluster | Each InfraEnv has its own Secret, or shares one by name within a namespace |
+| SNO / multinode / compact / 3+1 | No topology-specific logic |
+| Day 1 | Cluster key goes into the install config |
+| Day 2, installed and imported clusters | The InfraEnv key reaches the discovery image as `sshAuthorizedKey` does today. The AgentClusterInstall annotation has no effect, because hosts added on day 2 [get the key from the cluster itself][day2-ignition] |
+| Hosted control planes | The InfraEnv key reaches the discovery image as `sshAuthorizedKey` does today. The AgentClusterInstall annotation does not apply: the [CAPI agent provider creates the AgentClusterInstall][capi-aci], not the user, and the nodes get their key from [`HostedCluster.spec.sshKey`][hc-sshkey] |
+| Observability | `status.sshKeySecretRef` shows which Secret the key came from, and the `SSHKeySecretAvailable` condition shows whether the controller could read a valid key from it and, if not, why |
+| Hub backup and restore | The Secrets carry the backup label, so keys are restored with the objects that use them |
+| Upgrade and existing objects | No change. Objects without the annotation behave as today |
+| Networking, platforms, CPU architectures, OCP versions, OLM operators, agent upgrade | Not affected |
+
+### Risks and Mitigations
+
+- **Private keys stored on the hub.** Anyone RBAC allows to read the Secret
+  can read the private key, and hub backups include it. Mitigation: the hub
+  already keeps credentials that give more access in Secrets in the same
+  namespace, under the same RBAC: the admin kubeconfig and password next to
+  the cluster key, and the BMC credentials of BareMetalHosts next to the
+  discovery key. Users who do not want private keys on the hub do not add the
+  annotation and keep setting only the public key in the spec, as today.
+- **Name clash in a shared namespace.** Two objects can name the same Secret
+  by mistake and share a key. If they are an InfraEnv and an
+  AgentClusterInstall, the discovery key also opens the installed nodes.
+  Mitigation: a key is shared only when the user writes the same name in two
+  annotations, so choosing distinct names is the user's responsibility, as
+  with any Secret they reference. The status shows which Secret each object
+  uses.
+- **Secret deleted after its key was stored.** The private key is gone from
+  the hub. Mitigation: the controller keeps the current key, so a user who
+  moved the private key elsewhere can still use it, and the condition reports
+  `SecretNotFound`. To get a new key, point the annotation to a new Secret
+  name, for an AgentClusterInstall only until installation starts.
+- **Existing ssh-auth Secrets lack `ssh-publickey`.** Kubernetes defines the
+  `kubernetes.io/ssh-auth` type with only `ssh-privatekey`, and
+  `ssh-publickey` is required by this feature, so a Secret created by other
+  tools is rejected. Mitigation: the condition reports `SecretInvalid` and
+  names the missing field, and generated Secrets always have it.
+
+## Design Details
+
+### Open Questions
+
+1. **Annotation or spec field?** Both need the new status field and condition.
+   An annotation keeps the spec unchanged, like the AgentClusterInstall's
+   [`install-config-overrides`][ico-annotation] annotation. A spec field gets
+   API docs and schema validation, so a typo in the field name is rejected
+   instead of silently ignored.
+
+### UI Impact
+
+None required for the feature to work. Today the InfraEnv details page in the
+ACM console [warns when the InfraEnv has no public key in its
+spec][ui-ssh-warning], so it would also warn on an InfraEnv whose key comes
+from a Secret. It should warn only when the InfraEnv has no key at all.
+
+### Test Plan
+
+- Unit tests in both controllers: generate, reuse, spec key wins, invalid
+  Secret, deleted Secret, edited Secret, create conflict, ownership, labels
+  added to a user's Secret, AgentClusterInstall annotation ignored on day 2
+  and imported clusters.
+- Kube API subsystem tests: late binding, early binding, shared Secret,
+  AgentClusterInstall up to installation.
+
+## Drawbacks
+
+- **Two keys per host.** A user who reaches a host both in discovery and after
+  installation needs two private keys: the discovery key, which the
+  infrastructure admin may hold, and the cluster key, which the cluster
+  creator may hold. This is the cost of keeping the personas apart.
+- **Two ways to set the key.** The key can be set in the spec or through the
+  annotation, so both controllers gain a second code path to maintain.
+
+## Alternatives
+
+- **Generate a key by default when none is set.** Needs no action from the
+  user, but changes behavior for users who set no key so that nobody has
+  SSH access, and stores private keys on hubs that never asked for them.
+  Tools that create clusters, such as ZTP templates, can add the annotation
+  for every cluster instead.
+- **The InfraEnv uses its cluster's key.** Fails with late binding, where the
+  InfraEnv has no cluster, and gives the cluster creator's key to the
+  infrastructure admin's image.
+- **Fixed Secret names (`<cluster-deployment>-ssh-key`).** Many InfraEnvs per
+  cluster would conflict, and users can't choose the name.
+- **Random Secret names reported in status.** No clashes, but users can't
+  bring a Secret they already have, objects can't share a key, and nothing can
+  refer to the Secret before the controller creates it.
+- **The controller writes the generated key into the spec.** Avoids a status
+  field, but the spec belongs to the user, and GitOps tools would report drift.
+- **Fail when the named Secret already exists.** Guarantees no two objects
+  share a key, but every object then needs its own Secret name, and templates
+  that annotate many InfraEnvs the same way get errors. Users who want a
+  separate key per object already get one by giving each object its own
+  Secret name.
+
+[infraenv-key]: https://github.com/openshift/assisted-service/blob/42de776a05ecca06f6e5b5c37994fbc2a61891cb/api/v1beta1/infraenv_types.go#L74-L76
+[aci-key]: https://github.com/openshift/assisted-service/blob/42de776a05ecca06f6e5b5c37994fbc2a61891cb/api/hiveextension/v1beta1/agentclusterinstall_types.go#L139-L141
+[late-binding]: https://github.com/openshift/assisted-service/blob/42de776a05ecca06f6e5b5c37994fbc2a61891cb/docs/enhancements/agent-late-binding.md
+[credential-secrets]: https://github.com/openshift/assisted-service/blob/42de776a05ecca06f6e5b5c37994fbc2a61891cb/internal/controller/controllers/clusterdeployments_controller.go#L683-L709
+[installcfg]: https://github.com/openshift/assisted-service/blob/42de776a05ecca06f6e5b5c37994fbc2a61891cb/internal/installcfg/builder/builder.go#L157
+[image-regen]: https://github.com/openshift/assisted-service/blob/42de776a05ecca06f6e5b5c37994fbc2a61891cb/internal/bminventory/inventory.go#L5928
+[bmh-reboot]: https://github.com/openshift/assisted-service/blob/42de776a05ecca06f6e5b5c37994fbc2a61891cb/internal/controller/controllers/preprovisioningimage_controller.go#L224-L226
+[day2-ignition]: https://github.com/openshift/assisted-service/blob/42de776a05ecca06f6e5b5c37994fbc2a61891cb/internal/ignition/discovery.go#L463-L517
+[ui-ssh-warning]: https://github.com/openshift-assisted/assisted-installer-ui/blob/946b838928e6bd8a5cf0bd44d10c0eb4bee0c6fc/libs/ui-lib/lib/cim/components/InfraEnv/EnvironmentDetails.tsx#L240
+[ico-annotation]: https://github.com/openshift/assisted-service/blob/42de776a05ecca06f6e5b5c37994fbc2a61891cb/internal/controller/controllers/clusterdeployments_controller.go#L85
+[hc-sshkey]: https://github.com/openshift/hypershift/blob/3e1187d5a8e6b628ecc5b83f3299b3f463ea0f16/api/hypershift/v1beta1/hostedcluster_types.go#L734-L742
+[capi-aci]: https://github.com/openshift/cluster-api-provider-agent/blob/1c680254ec0498a4c04fa2c2f1a165b909476846/controllers/agentcluster_controller.go#L413-L420
