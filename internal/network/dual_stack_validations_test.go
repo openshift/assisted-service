@@ -104,6 +104,38 @@ var _ = Describe("DualStack Primary IP Stack Functionality", func() {
 			Expect(*primaryStack).To(Equal(common.PrimaryIPStackV6))
 		})
 
+		It("should return IPv6 primary for user-managed dual stack without machine networks or VIPs", func() {
+			serviceNetworks := []*models.ServiceNetwork{
+				{Cidr: "2001:db8:1::/64"},
+				{Cidr: "172.30.0.0/16"},
+			}
+			clusterNetworks := []*models.ClusterNetwork{
+				{Cidr: "2001:db8:2::/64"},
+				{Cidr: "10.128.0.0/14"},
+			}
+
+			primaryStack, err := ComputePrimaryIPStack(nil, nil, nil, serviceNetworks, clusterNetworks)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(primaryStack).ToNot(BeNil())
+			Expect(*primaryStack).To(Equal(common.PrimaryIPStackV6))
+		})
+
+		It("should return IPv4 primary when explicitly ordered first without machine networks or VIPs", func() {
+			serviceNetworks := []*models.ServiceNetwork{
+				{Cidr: "172.30.0.0/16"},
+				{Cidr: "2001:db8:1::/64"},
+			}
+			clusterNetworks := []*models.ClusterNetwork{
+				{Cidr: "10.128.0.0/14"},
+				{Cidr: "2001:db8:2::/64"},
+			}
+
+			primaryStack, err := ComputePrimaryIPStack(nil, nil, nil, serviceNetworks, clusterNetworks)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(primaryStack).ToNot(BeNil())
+			Expect(*primaryStack).To(Equal(common.PrimaryIPStackV4))
+		})
+
 	})
 
 	Describe("OrderNetworksByPrimaryStack", func() {
