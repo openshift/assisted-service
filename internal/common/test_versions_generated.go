@@ -3,66 +3,6 @@ package common
 
 var testOsImagesByArch = map[string]map[string][]testOsImage{
 	"arm64": {
-		"4.10": {
-			{
-				Version: "410.84.202210040011-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/4.10/4.10.37/rhcos-4.10.37-aarch64-live.aarch64.iso",
-			},
-		},
-		"4.11": {
-			{
-				Version: "411.86.202308081056-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/4.11/4.11.48/rhcos-4.11.48-aarch64-live.aarch64.iso",
-			},
-		},
-		"4.13": {
-			{
-				Version: "413.92.202307260246-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/4.13/4.13.10/rhcos-4.13.10-aarch64-live.aarch64.iso",
-			},
-		},
-		"4.14": {
-			{
-				Version: "414.92.202407091253-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/4.14/4.14.77/rhcos-4.14.77-aarch64-live.aarch64.iso",
-			},
-		},
-		"4.16": {
-			{
-				Version: "416.94.202610242150-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/4.16/4.16.75/rhcos-4.16.75-aarch64-live.aarch64.iso",
-			},
-		},
-		"4.17": {
-			{
-				Version: "417.94.202607240132-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/4.17/4.17.59/rhcos-4.17.59-aarch64-live.aarch64.iso",
-			},
-		},
-		"4.18": {
-			{
-				Version: "418.94.202610242013-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/4.18/4.18.60/rhcos-4.18.60-aarch64-live.aarch64.iso",
-			},
-		},
-		"4.19": {
-			{
-				Version: "9.6.20261027-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/4.19/4.19.55/rhcos-4.19.55-aarch64-live-iso.aarch64.iso",
-			},
-		},
-		"4.20": {
-			{
-				Version: "9.6.20261027-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/4.20/4.20.45/rhcos-4.20.45-aarch64-live-iso.aarch64.iso",
-			},
-		},
-		"4.21": {
-			{
-				Version: "9.6.20261027-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/4.21/4.21.41/rhcos-4.21.41-aarch64-live-iso.aarch64.iso",
-			},
-		},
 		"4.22": {
 			{
 				Version: "9.8.20261108-0",
@@ -103,60 +43,6 @@ var testOsImagesByArch = map[string]map[string][]testOsImage{
 		},
 	},
 	"ppc64le": {
-		"4.11": {
-			{
-				Version: "411.86.202308081056-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/ppc64le/dependencies/rhcos/4.11/4.11.48/rhcos-4.11.48-ppc64le-live.ppc64le.iso",
-			},
-		},
-		"4.13": {
-			{
-				Version: "413.92.202307260246-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/ppc64le/dependencies/rhcos/4.13/4.13.10/rhcos-4.13.10-ppc64le-live.ppc64le.iso",
-			},
-		},
-		"4.14": {
-			{
-				Version: "414.92.202407091253-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/ppc64le/dependencies/rhcos/4.14/4.14.77/rhcos-4.14.77-ppc64le-live.ppc64le.iso",
-			},
-		},
-		"4.16": {
-			{
-				Version: "416.94.202610242150-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/ppc64le/dependencies/rhcos/4.16/4.16.75/rhcos-4.16.75-ppc64le-live.ppc64le.iso",
-			},
-		},
-		"4.17": {
-			{
-				Version: "417.94.202607240132-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/ppc64le/dependencies/rhcos/4.17/4.17.59/rhcos-4.17.59-ppc64le-live.ppc64le.iso",
-			},
-		},
-		"4.18": {
-			{
-				Version: "418.94.202610242013-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/ppc64le/dependencies/rhcos/4.18/4.18.60/rhcos-4.18.60-ppc64le-live.ppc64le.iso",
-			},
-		},
-		"4.19": {
-			{
-				Version: "9.6.20261027-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/ppc64le/dependencies/rhcos/4.19/4.19.55/rhcos-4.19.55-ppc64le-live-iso.ppc64le.iso",
-			},
-		},
-		"4.20": {
-			{
-				Version: "9.6.20261027-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/ppc64le/dependencies/rhcos/4.20/4.20.45/rhcos-4.20.45-ppc64le-live-iso.ppc64le.iso",
-			},
-		},
-		"4.21": {
-			{
-				Version: "9.6.20261027-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/ppc64le/dependencies/rhcos/4.21/4.21.41/rhcos-4.21.41-ppc64le-live-iso.ppc64le.iso",
-			},
-		},
 		"4.22": {
 			{
 				Version: "9.8.20261108-0",
@@ -197,60 +83,6 @@ var testOsImagesByArch = map[string]map[string][]testOsImage{
 		},
 	},
 	"s390x": {
-		"4.11": {
-			{
-				Version: "411.86.202308081056-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/4.11/4.11.48/rhcos-4.11.48-s390x-live.s390x.iso",
-			},
-		},
-		"4.13": {
-			{
-				Version: "413.92.202307260246-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/4.13/4.13.10/rhcos-4.13.10-s390x-live.s390x.iso",
-			},
-		},
-		"4.14": {
-			{
-				Version: "414.92.202407091253-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/4.14/4.14.77/rhcos-4.14.77-s390x-live.s390x.iso",
-			},
-		},
-		"4.16": {
-			{
-				Version: "416.94.202610242150-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/4.16/4.16.75/rhcos-4.16.75-s390x-live.s390x.iso",
-			},
-		},
-		"4.17": {
-			{
-				Version: "417.94.202607240132-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/4.17/4.17.59/rhcos-4.17.59-s390x-live.s390x.iso",
-			},
-		},
-		"4.18": {
-			{
-				Version: "418.94.202610242013-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/4.18/4.18.60/rhcos-4.18.60-s390x-live.s390x.iso",
-			},
-		},
-		"4.19": {
-			{
-				Version: "9.6.20261027-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/4.19/4.19.55/rhcos-4.19.55-s390x-live-iso.s390x.iso",
-			},
-		},
-		"4.20": {
-			{
-				Version: "9.6.20261027-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/4.20/4.20.45/rhcos-4.20.45-s390x-live-iso.s390x.iso",
-			},
-		},
-		"4.21": {
-			{
-				Version: "9.6.20261027-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/4.21/4.21.41/rhcos-4.21.41-s390x-live-iso.s390x.iso",
-			},
-		},
 		"4.22": {
 			{
 				Version: "9.8.20261108-0",
@@ -291,72 +123,6 @@ var testOsImagesByArch = map[string]map[string][]testOsImage{
 		},
 	},
 	"x86_64": {
-		"4.9": {
-			{
-				Version: "49.84.202207192205-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/4.9/4.9.45/rhcos-4.9.45-x86_64-live.x86_64.iso",
-			},
-		},
-		"4.10": {
-			{
-				Version: "410.84.202210040010-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/4.10/4.10.37/rhcos-4.10.37-x86_64-live.x86_64.iso",
-			},
-		},
-		"4.11": {
-			{
-				Version: "411.86.202308081056-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/4.11/4.11.48/rhcos-4.11.48-x86_64-live.x86_64.iso",
-			},
-		},
-		"4.13": {
-			{
-				Version: "413.92.202402131523-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/4.13/4.13.72/rhcos-4.13.72-x86_64-live.x86_64.iso",
-			},
-		},
-		"4.14": {
-			{
-				Version: "414.92.202407091253-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/4.14/4.14.77/rhcos-4.14.77-x86_64-live.x86_64.iso",
-			},
-		},
-		"4.16": {
-			{
-				Version: "416.94.202610242150-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/4.16/4.16.75/rhcos-4.16.75-x86_64-live.x86_64.iso",
-			},
-		},
-		"4.17": {
-			{
-				Version: "417.94.202607240132-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/4.17/4.17.59/rhcos-4.17.59-x86_64-live.x86_64.iso",
-			},
-		},
-		"4.18": {
-			{
-				Version: "418.94.202610242013-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/4.18/4.18.60/rhcos-4.18.60-x86_64-live.x86_64.iso",
-			},
-		},
-		"4.19": {
-			{
-				Version: "9.6.20261027-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/4.19/4.19.55/rhcos-4.19.55-x86_64-live-iso.x86_64.iso",
-			},
-		},
-		"4.20": {
-			{
-				Version: "9.6.20261027-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/4.20/4.20.45/rhcos-4.20.45-x86_64-live-iso.x86_64.iso",
-			},
-		},
-		"4.21": {
-			{
-				Version: "9.6.20261027-0",
-				URL:     "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/4.21/4.21.41/rhcos-4.21.41-x86_64-live-iso.x86_64.iso",
-			},
-		},
 		"4.22": {
 			{
 				Version: "9.8.20261108-0",
