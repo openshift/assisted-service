@@ -48,8 +48,8 @@ var _ = Describe("apivipconnectivitycheckcmd", func() {
 	})
 
 	It("get_step_unknown_cluster_id", func() {
-		clusterID := strfmt.UUID(uuid.New().String())
-		host.ClusterID = &clusterID
+		unknownClusterID := strfmt.UUID(uuid.New().String())
+		host.ClusterID = &unknownClusterID
 		stepReply, stepErr = apivipConnectivityCheckCmd.GetSteps(ctx, &host)
 		Expect(stepReply).To(BeNil())
 		Expect(stepErr).Should(HaveOccurred())
@@ -79,6 +79,18 @@ var _ = Describe("apivipconnectivitycheckcmd", func() {
 		expectedArgs := fmt.Sprintf("{\"ca_certificate\":\"%s\",\"url\":\"%s/worker\"}", customCACert, customEndpoint)
 		Expect(db.Model(&cluster).Update("ignition_endpoint_url", customEndpoint).Error).ShouldNot(HaveOccurred())
 		Expect(db.Model(&cluster).Update("ignition_endpoint_ca_certificate", customCACert).Error).ShouldNot(HaveOccurred())
+		stepReply, stepErr = apivipConnectivityCheckCmd.GetSteps(ctx, &host)
+		Expect(stepErr).ShouldNot(HaveOccurred())
+		Expect(stepReply).ShouldNot(BeNil())
+		Expect(stepReply[0]).ShouldNot(BeNil())
+		Expect(stepReply[0].Args[len(stepReply[0].Args)-1]).Should(Equal(expectedArgs))
+	})
+
+	It("get_step CA cert and API VIP", func() {
+		expectedArgs := fmt.Sprintf("{\"ca_certificate\":\"%s\",\"url\":\"https://192.168.1.100:22623/config/worker\"}", validCACert)
+		Expect(db.Model(&cluster).Update("api_vip_dns_name", "api.test-cluster.example.com").Error).ShouldNot(HaveOccurred())
+		Expect(db.Model(&cluster).Update("ignition_endpoint_ca_certificate", validCACert).Error).ShouldNot(HaveOccurred())
+		Expect(db.Create(&models.APIVip{IP: "192.168.1.100", ClusterID: clusterID}).Error).ShouldNot(HaveOccurred())
 		stepReply, stepErr = apivipConnectivityCheckCmd.GetSteps(ctx, &host)
 		Expect(stepErr).ShouldNot(HaveOccurred())
 		Expect(stepReply).ShouldNot(BeNil())
