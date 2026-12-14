@@ -3,6 +3,7 @@ package events
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"testing"
@@ -25,6 +26,7 @@ import (
 	"github.com/openshift/assisted-service/pkg/requestid"
 	"github.com/openshift/assisted-service/restapi"
 	"github.com/openshift/assisted-service/restapi/operations/events"
+	"github.com/patrickmn/go-cache"
 	"github.com/sirupsen/logrus"
 	"github.com/sirupsen/logrus/hooks/test"
 	"github.com/thoas/go-funk"
@@ -426,7 +428,10 @@ var _ = Describe("Events library", func() {
 		JustBeforeEach(func() {
 			//inject RHSSO authorizer to the event handler
 			cfg := &auth.Config{AuthType: auth.TypeRHSSO, EnableOrgTenancy: true}
-			authz_handler := auth.NewAuthzHandler(cfg, nil, logrus.New(), db)
+			// Existing organization-wide visibility is available to provisioners.
+			client := &ocm.Client{Cache: cache.New(time.Minute, time.Minute)}
+			client.Cache.Set("assisted-installer-create:user1", true, cache.DefaultExpiration)
+			authz_handler := auth.NewAuthzHandler(cfg, client, logrus.New(), db)
 			theEvents.(*Events).authz = authz_handler
 		})
 
@@ -2252,4 +2257,110 @@ var _ = BeforeSuite(func() {
 
 var _ = AfterSuite(func() {
 	common.TerminateDBTest()
+})
+
+var _ = Describe("delegated event access", func() {
+	var (
+		db                                   *gorm.DB
+		dbName                               string
+		ctrl                                 *gomock.Controller
+		ctx                                  context.Context
+		handler                              eventsapi.Handler
+		authorization                        *ocm.MockOCMAuthorization
+		clusterID, infraEnvID, hostID, subID strfmt.UUID
+	)
+
+	BeforeEach(func() {
+		db, dbName = common.PrepareTestDB()
+		ctrl = gomock.NewController(GinkgoT())
+		clusterID = strfmt.UUID(uuid.NewString())
+		infraEnvID = strfmt.UUID(uuid.NewString())
+		hostID = strfmt.UUID(uuid.NewString())
+		subID = strfmt.UUID(uuid.NewString())
+		Expect(db.Create(&common.Cluster{Cluster: models.Cluster{
+			ID: &clusterID, Kind: swag.String(models.ClusterKindCluster),
+			UserName: "owner", OrgID: "org1", AmsSubscriptionID: subID,
+		}}).Error).To(Succeed())
+		Expect(db.Create(&common.InfraEnv{InfraEnv: models.InfraEnv{
+			ID: &infraEnvID, UserName: "engineer", OrgID: "org1", ClusterID: clusterID,
+		}}).Error).To(Succeed())
+		Expect(db.Create(&common.Host{Host: models.Host{
+			ID: &hostID, InfraEnvID: infraEnvID, ClusterID: &clusterID,
+		}}).Error).To(Succeed())
+		authorization = ocm.NewMockOCMAuthorization(ctrl)
+		client := &ocm.Client{Authorization: authorization, Cache: cache.New(time.Minute, time.Minute)}
+		client.Cache.Set("assisted-installer-create:engineer", false, cache.DefaultExpiration)
+		authorizer := auth.NewAuthzHandler(&auth.Config{AuthType: auth.TypeRHSSO, EnableOrgTenancy: true}, client, logrus.New(), db)
+		handler = New(db, authorizer, commontesting.GetDummyNotificationStream(ctrl), logrus.New())
+		ctx = context.WithValue(context.Background(), restapi.AuthKey, &ocm.AuthPayload{
+			Username: "engineer", Organization: "org1", Role: ocm.UserRole,
+		})
+		handler.V2AddEvent(ctx, &clusterID, &hostID, &infraEnvID,
+			"test-event", models.EventSeverityInfo, "cluster activity", time.Now())
+	})
+
+	AfterEach(func() {
+		ctrl.Finish()
+		common.DeleteTestDB(db, dbName)
+	})
+
+	filters := []struct {
+		name   string
+		params func(clusterID, infraEnvID, hostID strfmt.UUID) *common.V2GetEventsParams
+	}{
+		{"cluster", func(clusterID, _, _ strfmt.UUID) *common.V2GetEventsParams {
+			return common.GetDefaultV2GetEventsParams(&clusterID, nil, nil)
+		}},
+		{"InfraEnv", func(_, infraEnvID, _ strfmt.UUID) *common.V2GetEventsParams {
+			return common.GetDefaultV2GetEventsParams(nil, nil, &infraEnvID)
+		}},
+		{"host", func(_, _, hostID strfmt.UUID) *common.V2GetEventsParams {
+			return common.GetDefaultV2GetEventsParams(nil, []strfmt.UUID{hostID}, nil)
+		}},
+	}
+	for _, filter := range filters {
+		It("revokes "+filter.name+" events and their counts with the cluster grant", func() {
+			gomock.InOrder(
+				authorization.EXPECT().AccessReview(gomock.Any(), "engineer", ocm.AMSActionUpdate, subID.String(), ocm.Subscription).Return(true, nil),
+				authorization.EXPECT().AccessReview(gomock.Any(), "engineer", ocm.AMSActionUpdate, subID.String(), ocm.Subscription).Return(false, nil),
+			)
+			params := filter.params(clusterID, infraEnvID, hostID)
+			response, err := handler.V2GetEvents(ctx, params)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(response.Events).To(HaveLen(1))
+			response, err = handler.V2GetEvents(ctx, params)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(response.Events).To(BeEmpty())
+			Expect(swag.Int64Value(response.EventCount)).To(BeZero())
+			Expect(*response.EventSeverityCount).To(BeEmpty())
+		})
+	}
+
+	It("returns an error instead of event data or counts when AMS is unavailable", func() {
+		authorization.EXPECT().AccessReview(gomock.Any(), "engineer", ocm.AMSActionUpdate, subID.String(), ocm.Subscription).
+			Return(false, errors.New("AMS unavailable"))
+		response, err := handler.V2GetEvents(ctx, common.GetDefaultV2GetEventsParams(&clusterID, nil, nil))
+		Expect(err).To(MatchError("AMS unavailable"))
+		Expect(response).To(BeNil())
+	})
+
+	It("returns no events or counts for a non-admin unfiltered request, without consulting AMS", func() {
+		// Seed an event in another organization to make a leak observable.
+		otherCluster := strfmt.UUID(uuid.NewString())
+		Expect(db.Create(&common.Cluster{Cluster: models.Cluster{
+			ID: &otherCluster, Kind: swag.String(models.ClusterKindCluster),
+			UserName: "stranger", OrgID: "org2", AmsSubscriptionID: strfmt.UUID(uuid.NewString()),
+		}}).Error).To(Succeed())
+		handler.V2AddEvent(ctx, &otherCluster, nil, nil,
+			"other-org-event", models.EventSeverityError, "foreign activity", time.Now())
+
+		// No AccessReview expectation is registered: an unfiltered non-admin query
+		// must be rejected by prepareEventsTable before any AMS call, returning
+		// neither events nor counts (no content or count leak across tenants).
+		response, err := handler.V2GetEvents(ctx, common.GetDefaultV2GetEventsParams(nil, nil, nil))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(response.Events).To(BeEmpty())
+		Expect(swag.Int64Value(response.EventCount)).To(BeZero())
+		Expect(*response.EventSeverityCount).To(BeEmpty())
+	})
 })
