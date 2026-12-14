@@ -157,6 +157,5 @@ var _ = Describe("DefaultTLSConfig", func() {
 		Expect(result.TLSProfileSpec.MinTLSVersion).To(Equal(configv1.VersionTLS12))
 		Expect(result.CLIArgs().MinVersion).To(Equal(string(configv1.VersionTLS12)))
 		Expect(result.CLIArgs().CurvePreferences).NotTo(BeEmpty())
-		Expect(result.TLSConfig).NotTo(BeNil())
 	})
 })

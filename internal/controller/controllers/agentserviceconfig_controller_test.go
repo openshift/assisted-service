@@ -1364,7 +1364,6 @@ func expectedAssistedServiceIngressRules() []netv1.NetworkPolicyIngressRule {
 			Ports: []netv1.NetworkPolicyPort{
 				{Protocol: ptr.To(corev1.ProtocolTCP), Port: &servicePort},
 				{Protocol: ptr.To(corev1.ProtocolTCP), Port: &serviceHTTPPort},
-				{Protocol: ptr.To(corev1.ProtocolTCP), Port: &intstr.IntOrString{Type: intstr.Int, IntVal: 9443}},
 			},
 		},
 		{
@@ -1433,7 +1432,9 @@ var _ = Describe("newAssistedServiceNetworkPolicy", func() {
 		Expect(rule.From[1].NamespaceSelector).ToNot(BeNil())
 		Expect(rule.From[1].PodSelector).To(BeNil())
 		Expect(rule.From[1].NamespaceSelector.MatchLabels).To(HaveKeyWithValue("network.openshift.io/policy-group", "ingress"))
-		Expect(rule.Ports).To(HaveLen(3))
+		Expect(rule.Ports).To(HaveLen(2))
+		Expect(*rule.Ports[0].Port).To(Equal(servicePort))
+		Expect(*rule.Ports[1].Port).To(Equal(serviceHTTPPort))
 
 		monRule := np.Spec.Ingress[1]
 		Expect(monRule.From).To(HaveLen(1))

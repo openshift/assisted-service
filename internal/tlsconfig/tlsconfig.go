@@ -22,10 +22,6 @@ var log = ctrl.Log.WithName("tlsconfig")
 
 // TLSConfigResult holds the resolved TLS configuration.
 type TLSConfigResult struct {
-	// TLSConfig configures a tls.Config with the resolved minimum version,
-	// cipher suites, and curve preferences. Intended for controller-runtime TLSOpts.
-	TLSConfig func(*tls.Config)
-
 	// TLSAdherencePolicy is the cluster-wide TLS adherence policy from
 	// apiserver.config.openshift.io/cluster.
 	TLSAdherencePolicy configv1.TLSAdherencePolicy
@@ -52,10 +48,9 @@ type CLIArgs struct {
 // TLS profile. Suitable for vanilla Kubernetes clusters.
 func DefaultTLSConfig() TLSConfigResult {
 	spec := *configv1.TLSProfiles[libgocrypto.DefaultTLSProfileType]
-	tlsConfig, unsupported := crtls.NewTLSConfigFromProfile(spec)
+	_, unsupported := crtls.NewTLSConfigFromProfile(spec)
 	logUnsupported(unsupported)
 	return TLSConfigResult{
-		TLSConfig:          tlsConfig,
 		TLSProfileSpec:     spec,
 		effective:          spec,
 		TLSAdherencePolicy: configv1.TLSAdherencePolicyNoOpinion,
@@ -112,11 +107,10 @@ func resolveOpenShiftTLSConfig(ctx context.Context, k8sClient client.Client) (TL
 		"policy", adherencePolicy,
 		"minTLSVersion", profileSpec.MinTLSVersion)
 
-	tlsConfig, unsupported := crtls.NewTLSConfigFromProfile(profileSpec)
+	_, unsupported := crtls.NewTLSConfigFromProfile(profileSpec)
 	logUnsupported(unsupported)
 
 	return TLSConfigResult{
-		TLSConfig:          tlsConfig,
 		TLSAdherencePolicy: adherencePolicy,
 		TLSProfileSpec:     profileSpec,
 		effective:          profileSpec,

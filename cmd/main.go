@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -95,7 +94,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
-	"sigs.k8s.io/controller-runtime/pkg/webhook"
 )
 
 func init() {
@@ -1002,23 +1000,8 @@ func createControllerManager() (manager.Manager, error) {
 				Label: labels.NewSelector().Add(*infraenvLabel),
 			}
 		}
-		var webhookTLSOpts []func(*tls.Config)
-		restCfg := ctrl.GetConfigOrDie()
-		if Options.TLSMinVersion != "" {
-			tlsCfg, tlsErr := tlsconfig.BuildTLSConfigFromCLIArgs(Options.TLSMinVersion, Options.TLSCipherSuites, Options.TLSCurvePreferences)
-			if tlsErr != nil {
-				return nil, tlsErr
-			}
-			webhookTLSOpts = append(webhookTLSOpts, func(cfg *tls.Config) {
-				cfg.MinVersion = tlsCfg.MinVersion
-				cfg.CipherSuites = tlsCfg.CipherSuites
-				cfg.CurvePreferences = tlsCfg.CurvePreferences
-			})
-		}
-
-		return ctrl.NewManager(restCfg, ctrl.Options{
+		return ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
 			Scheme:           schemes,
-			WebhookServer:    webhook.NewServer(webhook.Options{Port: 9443, TLSOpts: webhookTLSOpts}),
 			LeaderElection:   true,
 			LeaderElectionID: "77190dcb.agent-install.openshift.io",
 			Cache: cache.Options{
