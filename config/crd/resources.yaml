@@ -5,16 +5,6 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.17.0
   name: agentclassifications.agent-install.openshift.io
 spec:
-  conversion:
-    strategy: Webhook
-    webhook:
-      clientConfig:
-        service:
-          name: webhook-service
-          namespace: system
-          path: /convert
-      conversionReviewVersions:
-      - v1
   group: agent-install.openshift.io
   names:
     kind: AgentClassification
@@ -899,16 +889,6 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.17.0
   name: agents.agent-install.openshift.io
 spec:
-  conversion:
-    strategy: Webhook
-    webhook:
-      clientConfig:
-        service:
-          name: webhook-service
-          namespace: system
-          path: /convert
-      conversionReviewVersions:
-      - v1
   group: agent-install.openshift.io
   names:
     kind: Agent
@@ -3207,16 +3187,6 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.17.0
   name: infraenvs.agent-install.openshift.io
 spec:
-  conversion:
-    strategy: Webhook
-    webhook:
-      clientConfig:
-        service:
-          name: webhook-service
-          namespace: system
-          path: /convert
-      conversionReviewVersions:
-      - v1
   group: agent-install.openshift.io
   names:
     kind: InfraEnv

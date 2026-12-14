@@ -6,16 +6,6 @@ metadata:
   creationTimestamp: null
   name: agentclassifications.agent-install.openshift.io
 spec:
-  conversion:
-    strategy: Webhook
-    webhook:
-      clientConfig:
-        service:
-          name: webhook-service
-          namespace: assisted-installer
-          path: /convert
-      conversionReviewVersions:
-      - v1
   group: agent-install.openshift.io
   names:
     kind: AgentClassification
