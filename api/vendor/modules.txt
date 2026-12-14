@@ -146,7 +146,7 @@ go.yaml.in/yaml/v2
 # go.yaml.in/yaml/v3 v3.0.4
 ## explicit; go 1.16
 go.yaml.in/yaml/v3
-# golang.org/x/net v0.62.0 => golang.org/x/net v0.62.0
+# golang.org/x/net v0.64.0 => golang.org/x/net v0.64.0
 ## explicit; go 1.26.0
 golang.org/x/net/http/httpguts
 golang.org/x/net/http2
@@ -154,7 +154,7 @@ golang.org/x/net/http2/hpack
 golang.org/x/net/idna
 golang.org/x/net/internal/httpcommon
 golang.org/x/net/internal/httpsfv
-# golang.org/x/text v0.43.0
+# golang.org/x/text v0.45.0
 ## explicit; go 1.26.0
 golang.org/x/text/secure/bidirule
 golang.org/x/text/transform
@@ -237,9 +237,9 @@ sigs.k8s.io/structured-merge-diff/v6/value
 ## explicit; go 1.22
 sigs.k8s.io/yaml
 # github.com/openshift/assisted-service/models => ../models
-# golang.org/x/net => golang.org/x/net v0.62.0
+# golang.org/x/net => golang.org/x/net v0.64.0
 # github.com/golang/glog => github.com/golang/glog v1.2.4
-# golang.org/x/crypto => golang.org/x/crypto v0.52.0
+# golang.org/x/crypto => golang.org/x/crypto v0.61.0
 # github.com/klauspost/compress => github.com/klauspost/compress v1.20.2
 # google.golang.org/grpc => google.golang.org/grpc v1.83.1
-# github.com/go-jose/go-jose/v4 => github.com/go-jose/go-jose/v4 v4.1.5
+# github.com/go-jose/go-jose/v4 => github.com/go-jose/go-jose/v4 v4.1.6
