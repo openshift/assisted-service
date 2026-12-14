@@ -819,7 +819,6 @@ func newAssistedServiceNetworkPolicy(ctx context.Context, log logrus.FieldLogger
 					Ports: []netv1.NetworkPolicyPort{
 						{Protocol: ptr.To(corev1.ProtocolTCP), Port: &servicePort},
 						{Protocol: ptr.To(corev1.ProtocolTCP), Port: &serviceHTTPPort},
-						{Protocol: ptr.To(corev1.ProtocolTCP), Port: &intstr.IntOrString{Type: intstr.Int, IntVal: 9443}},
 					},
 				},
 				{

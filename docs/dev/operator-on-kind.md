@@ -72,7 +72,7 @@ kubectl get pods -A -l app.kubernetes.io/component=controller
 
 or inspect the controller workload if your install uses other labels.
 
-If your ingress controller's namespace is not already admitted by the managed policy — the assisted-service namespace itself, or a namespace labelled `network.openshift.io/policy-group: ingress` (ports 8090/8091/9443) or `network.openshift.io/policy-group: monitoring` (port 8090) — it has no access. This includes the `ingress-nginx` placement of the documented install. An administrator can apply a separate, site-owned NetworkPolicy in the assisted-service namespace (do not edit the operator-owned `assisted-service` object) that allows only that namespace to reach the backend:
+If your ingress controller's namespace is not already admitted by the managed policy — the assisted-service namespace itself, or a namespace labelled `network.openshift.io/policy-group: ingress` (ports 8090/8091) or `network.openshift.io/policy-group: monitoring` (port 8090) — it has no access. This includes the `ingress-nginx` placement of the documented install. An administrator can apply a separate, site-owned NetworkPolicy in the assisted-service namespace (do not edit the operator-owned `assisted-service` object) that allows only that namespace to reach the backend:
 
 ```yaml
 apiVersion: networking.k8s.io/v1
