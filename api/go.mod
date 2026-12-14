@@ -50,8 +50,8 @@ require (
 	github.com/x448/float16 v0.8.4 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.4 // indirect
-	golang.org/x/net v0.62.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	gopkg.in/inf.v0 v0.9.1 // indirect
 	gorm.io/gorm v1.24.5 // indirect
 	k8s.io/klog/v2 v2.140.0 // indirect
@@ -64,15 +64,15 @@ require (
 
 replace (
 	github.com/openshift/assisted-service/models => ../models
-	golang.org/x/net => golang.org/x/net v0.62.0
+	golang.org/x/net => golang.org/x/net v0.64.0
 )
 
 replace github.com/golang/glog => github.com/golang/glog v1.2.4
 
-replace golang.org/x/crypto => golang.org/x/crypto v0.52.0
+replace golang.org/x/crypto => golang.org/x/crypto v0.61.0
 
 replace github.com/klauspost/compress => github.com/klauspost/compress v1.20.2
 
 replace google.golang.org/grpc => google.golang.org/grpc v1.83.1
 
-replace github.com/go-jose/go-jose/v4 => github.com/go-jose/go-jose/v4 v4.1.5
+replace github.com/go-jose/go-jose/v4 => github.com/go-jose/go-jose/v4 v4.1.6
