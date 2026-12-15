@@ -137,20 +137,8 @@
                 "registry.access.redhat.com/ubi8/go-toolset",
                 "registry.access.redhat.com/ubi9/go-toolset"
             ],
-            "allowedVersions": "/^[0-9]+\\.[0-9]+$/"
-        },
-        {
-            "matchUpdateTypes": [
-                "major"
-            ],
-            "matchDatasources": [
-                "docker"
-            ],
-            "matchPackageNames": [
-                "registry.access.redhat.com/ubi8/go-toolset",
-                "registry.access.redhat.com/ubi9/go-toolset"
-            ],
-            "enabled": false
+            "enabled": false,
+            "description": "Go toolset updates are managed manually as part of broader ACM coordination"
         },
         {
             "groupName": "Linter",
