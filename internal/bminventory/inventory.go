@@ -1713,7 +1713,7 @@ func (b *bareMetalInventory) V2InstallHost(ctx context.Context, params installer
 	if swag.StringValue(h.Status) != models.HostStatusKnown {
 		return common.NewApiError(http.StatusConflict, fmt.Errorf("cannot install host in state %s after refresh", swag.StringValue(h.Status)))
 	}
-	if cluster, err = common.GetClusterFromDB(b.db, *h.ClusterID, common.SkipEagerLoading); err != nil {
+	if cluster, err = common.GetClusterFromDBWithVips(b.db, *h.ClusterID); err != nil {
 		return common.GenerateErrorResponder(err)
 	}
 

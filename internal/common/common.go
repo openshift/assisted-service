@@ -520,16 +520,19 @@ func GetTagFromImageRef(ref string) string {
 	}
 }
 
+// GetClusterManagedNetworkingAPIVip returns the primary API VIP of a cluster that
+// isn't configured with user-managed-networking, or an empty string otherwise
+func GetClusterManagedNetworkingAPIVip(c *Cluster) string {
+	if swag.BoolValue(c.Cluster.UserManagedNetworking) || len(c.APIVips) == 0 {
+		return ""
+	}
+	return string(c.APIVips[0].IP)
+}
+
 func GetConvertedClusterAPIVipDNSName(c *Cluster) string {
 	// In case cluster that isn't configured with user-managed-networking
 	// and api vip is set we should set api vip as APIVipDNSName
-
-	apiVip := ""
-	if len(c.APIVips) > 0 {
-		apiVip = string(c.APIVips[0].IP)
-	}
-
-	if !swag.BoolValue(c.Cluster.UserManagedNetworking) && apiVip != "" {
+	if apiVip := GetClusterManagedNetworkingAPIVip(c); apiVip != "" {
 		return apiVip
 	}
 	return fmt.Sprintf("api.%s.%s", c.Cluster.Name, c.Cluster.BaseDNSDomain)
