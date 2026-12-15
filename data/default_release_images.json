@@ -212,8 +212,8 @@
         "cpu_architectures": [
             "x86_64"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:4.19.58-x86_64",
-        "version": "4.19.58"
+        "url": "quay.io/openshift-release-dev/ocp-release:4.19.59-x86_64",
+        "version": "4.19.59"
     },
     {
         "openshift_version": "4.19",
@@ -221,8 +221,8 @@
         "cpu_architectures": [
             "arm64"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:4.19.58-aarch64",
-        "version": "4.19.58"
+        "url": "quay.io/openshift-release-dev/ocp-release:4.19.59-aarch64",
+        "version": "4.19.59"
     },
     {
         "openshift_version": "4.19-multi",
@@ -233,8 +233,8 @@
             "ppc64le",
             "s390x"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:4.19.58-multi",
-        "version": "4.19.58-multi"
+        "url": "quay.io/openshift-release-dev/ocp-release:4.19.59-multi",
+        "version": "4.19.59-multi"
     },
     {
         "openshift_version": "4.20",
@@ -365,8 +365,8 @@
         "cpu_architectures": [
             "x86_64"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:5.0.4-x86_64",
-        "version": "5.0.4",
+        "url": "quay.io/openshift-release-dev/ocp-release:5.0.5-x86_64",
+        "version": "5.0.5",
         "default": true
     },
     {
@@ -375,8 +375,8 @@
         "cpu_architectures": [
             "arm64"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:5.0.4-aarch64",
-        "version": "5.0.4"
+        "url": "quay.io/openshift-release-dev/ocp-release:5.0.5-aarch64",
+        "version": "5.0.5"
     },
     {
         "openshift_version": "5.0-multi",
@@ -387,8 +387,8 @@
             "ppc64le",
             "s390x"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:5.0.4-multi",
-        "version": "5.0.4-multi"
+        "url": "quay.io/openshift-release-dev/ocp-release:5.0.5-multi",
+        "version": "5.0.5-multi"
     },
     {
         "openshift_version": "5.1",

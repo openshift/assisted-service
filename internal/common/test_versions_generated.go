@@ -429,8 +429,8 @@ var testReleaseImagesByArch = map[string]map[string]testReleaseImage{
 			URL:     "quay.io/openshift-release-dev/ocp-release:4.18.60-aarch64",
 		},
 		"4.19": {
-			Version: "4.19.58",
-			URL:     "quay.io/openshift-release-dev/ocp-release:4.19.58-aarch64",
+			Version: "4.19.59",
+			URL:     "quay.io/openshift-release-dev/ocp-release:4.19.59-aarch64",
 		},
 		"4.20": {
 			Version: "4.20.49",
@@ -449,8 +449,8 @@ var testReleaseImagesByArch = map[string]map[string]testReleaseImage{
 			URL:     "quay.io/openshift-release-dev/ocp-release:4.23.0-rc.0-aarch64",
 		},
 		"5.0": {
-			Version: "5.0.4",
-			URL:     "quay.io/openshift-release-dev/ocp-release:5.0.4-aarch64",
+			Version: "5.0.5",
+			URL:     "quay.io/openshift-release-dev/ocp-release:5.0.5-aarch64",
 		},
 		"5.1": {
 			Version: "5.1.0-rc.0",
@@ -483,8 +483,8 @@ var testReleaseImagesByArch = map[string]map[string]testReleaseImage{
 			URL:     "quay.io/openshift-release-dev/ocp-release:4.18.60-multi",
 		},
 		"4.19": {
-			Version: "4.19.58-multi",
-			URL:     "quay.io/openshift-release-dev/ocp-release:4.19.58-multi",
+			Version: "4.19.59-multi",
+			URL:     "quay.io/openshift-release-dev/ocp-release:4.19.59-multi",
 		},
 		"4.20": {
 			Version: "4.20.49-multi",
@@ -503,8 +503,8 @@ var testReleaseImagesByArch = map[string]map[string]testReleaseImage{
 			URL:     "quay.io/openshift-release-dev/ocp-release:4.23.0-rc.0-multi",
 		},
 		"5.0": {
-			Version: "5.0.4-multi",
-			URL:     "quay.io/openshift-release-dev/ocp-release:5.0.4-multi",
+			Version: "5.0.5-multi",
+			URL:     "quay.io/openshift-release-dev/ocp-release:5.0.5-multi",
 		},
 		"5.1": {
 			Version: "5.1.0-rc.0-multi",
@@ -545,8 +545,8 @@ var testReleaseImagesByArch = map[string]map[string]testReleaseImage{
 			URL:     "quay.io/openshift-release-dev/ocp-release:4.18.60-x86_64",
 		},
 		"4.19": {
-			Version: "4.19.58",
-			URL:     "quay.io/openshift-release-dev/ocp-release:4.19.58-x86_64",
+			Version: "4.19.59",
+			URL:     "quay.io/openshift-release-dev/ocp-release:4.19.59-x86_64",
 		},
 		"4.20": {
 			Version: "4.20.49",
@@ -565,8 +565,8 @@ var testReleaseImagesByArch = map[string]map[string]testReleaseImage{
 			URL:     "quay.io/openshift-release-dev/ocp-release:4.23.0-rc.0-x86_64",
 		},
 		"5.0": {
-			Version: "5.0.4",
-			URL:     "quay.io/openshift-release-dev/ocp-release:5.0.4-x86_64",
+			Version: "5.0.5",
+			URL:     "quay.io/openshift-release-dev/ocp-release:5.0.5-x86_64",
 		},
 		"5.1": {
 			Version: "5.1.0-rc.0",
