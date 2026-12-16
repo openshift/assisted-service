@@ -129,7 +129,7 @@ func (h *restAPIVersionsHandler) GetMustGatherImages(openshiftVersion, cpuArchit
 // ValidateReleaseImageForRHCOS validates whether for a specified RHCOS version we have an OCP
 // version that can be used. This functions performs a very weak matching because RHCOS versions
 // are very loosely coupled with the OpenShift versions what allows for a variety of mix&match.
-func (h *restAPIVersionsHandler) ValidateReleaseImageForRHCOS(rhcosVersion, cpuArch string) error {
+func (h *restAPIVersionsHandler) ValidateReleaseImageForRHCOS(_ context.Context, rhcosVersion, cpuArch, _ string) error {
 	var releaseImages models.ReleaseImages
 	err := h.db.Model(&models.ReleaseImage{}).Find(&releaseImages).Error
 	if err != nil {
