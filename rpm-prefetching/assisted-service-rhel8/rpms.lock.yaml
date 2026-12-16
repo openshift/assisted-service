@@ -361,13 +361,13 @@ arches:
     name: kbd-misc
     evr: 2.0.4-11.el8_10.1
     sourcerpm: kbd-2.0.4-11.el8_10.1.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/aarch64/baseos/os/Packages/k/kernel-headers-4.18.0-553.197.1.el8_10.aarch64.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/aarch64/baseos/os/Packages/k/kernel-headers-4.18.0-553.199.1.el8_10.aarch64.rpm
     repoid: rhel-8-for-aarch64-baseos-rpms
-    size: 12590252
-    checksum: sha256:dee22d47a681db7dfdc8783ab27430525d4849c46c3b3a06fd7336849df6a0d2
+    size: 12594684
+    checksum: sha256:d9596244d509dd177a1178b7d7a759526bb0238921c3e83d4cb6c9faa3284647
     name: kernel-headers
-    evr: 4.18.0-553.197.1.el8_10
-    sourcerpm: kernel-4.18.0-553.197.1.el8_10.src.rpm
+    evr: 4.18.0-553.199.1.el8_10
+    sourcerpm: kernel-4.18.0-553.199.1.el8_10.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel8/8/aarch64/baseos/os/Packages/k/keyutils-libs-devel-1.5.10-9.el8.aarch64.rpm
     repoid: rhel-8-for-aarch64-baseos-rpms
     size: 49180
@@ -865,13 +865,13 @@ arches:
     name: python3-varlink
     evr: 29.0.0-1.el8
     sourcerpm: python-varlink-29.0.0-1.el8.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/aarch64/baseos/os/Packages/r/rpm-plugin-selinux-4.14.3-34.el8_10.aarch64.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/aarch64/baseos/os/Packages/r/rpm-plugin-selinux-4.14.3-36.el8_10.aarch64.rpm
     repoid: rhel-8-for-aarch64-baseos-rpms
-    size: 79496
-    checksum: sha256:0cbe3bb6d48262f79d89028d8ac3f9580a37562978db2ea163973304ad3bffcd
+    size: 79992
+    checksum: sha256:5255333dca70d6294335daeb93e709765e87a247a16b9e5f33ab990ea6936e33
     name: rpm-plugin-selinux
-    evr: 4.14.3-34.el8_10
-    sourcerpm: rpm-4.14.3-34.el8_10.src.rpm
+    evr: 4.14.3-36.el8_10
+    sourcerpm: rpm-4.14.3-36.el8_10.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel8/8/aarch64/baseos/os/Packages/s/selinux-policy-3.14.3-139.el8_10.2.noarch.rpm
     repoid: rhel-8-for-aarch64-baseos-rpms
     size: 684816
@@ -909,10 +909,10 @@ arches:
     sourcerpm: nmstate-1.4.6-4.el8_10.src.rpm
   source: []
   module_metadata:
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/aarch64/appstream/os/repodata/665371351f464d625943d8666009ce59a6e7edef8d435ff52774831a350f33f0-modules.yaml.gz
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/aarch64/appstream/os/repodata/97130e82b56887854872c267a9b6bc4e4657896018e2bafc37b50efbf3b27d2c-modules.yaml.gz
     repoid: rhel-8-for-aarch64-appstream-rpms
-    size: 883144
-    checksum: sha256:665371351f464d625943d8666009ce59a6e7edef8d435ff52774831a350f33f0
+    size: 883562
+    checksum: sha256:97130e82b56887854872c267a9b6bc4e4657896018e2bafc37b50efbf3b27d2c
 - arch: ppc64le
   packages:
   - url: https://cdn.redhat.com/content/dist/layered/rhel8/ppc64le/rhocp/4.17/os/Packages/o/openshift-clients-4.17.0-202610221631.p2.g28d0040.assembly.stream.el8.ppc64le.rpm
@@ -1272,13 +1272,13 @@ arches:
     name: kbd-misc
     evr: 2.0.4-11.el8_10.1
     sourcerpm: kbd-2.0.4-11.el8_10.1.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/ppc64le/baseos/os/Packages/k/kernel-headers-4.18.0-553.197.1.el8_10.ppc64le.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/ppc64le/baseos/os/Packages/k/kernel-headers-4.18.0-553.199.1.el8_10.ppc64le.rpm
     repoid: rhel-8-for-ppc64le-baseos-rpms
-    size: 12609492
-    checksum: sha256:95c92bf6b969c699aba03c4fab6adf12fadf419352fdb60f9a221ba994c08b32
+    size: 12613900
+    checksum: sha256:b63c02a55dc89dc57f6bd73c329c8734acc5a7ba05ede4fd8c5624e9dcf4e4df
     name: kernel-headers
-    evr: 4.18.0-553.197.1.el8_10
-    sourcerpm: kernel-4.18.0-553.197.1.el8_10.src.rpm
+    evr: 4.18.0-553.199.1.el8_10
+    sourcerpm: kernel-4.18.0-553.199.1.el8_10.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel8/8/ppc64le/baseos/os/Packages/k/keyutils-libs-devel-1.5.10-9.el8.ppc64le.rpm
     repoid: rhel-8-for-ppc64le-baseos-rpms
     size: 49200
@@ -1776,13 +1776,13 @@ arches:
     name: python3-varlink
     evr: 29.0.0-1.el8
     sourcerpm: python-varlink-29.0.0-1.el8.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/ppc64le/baseos/os/Packages/r/rpm-plugin-selinux-4.14.3-34.el8_10.ppc64le.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/ppc64le/baseos/os/Packages/r/rpm-plugin-selinux-4.14.3-36.el8_10.ppc64le.rpm
     repoid: rhel-8-for-ppc64le-baseos-rpms
-    size: 79736
-    checksum: sha256:fb7cfa13e0d4171a20cea71d79b4d387a4b41e4832d028baaae8eb90b4f163da
+    size: 80132
+    checksum: sha256:9637e38695dc6dc9f889112a84eac583ce7966efb22c261ee054f033f94e3b4d
     name: rpm-plugin-selinux
-    evr: 4.14.3-34.el8_10
-    sourcerpm: rpm-4.14.3-34.el8_10.src.rpm
+    evr: 4.14.3-36.el8_10
+    sourcerpm: rpm-4.14.3-36.el8_10.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel8/8/ppc64le/baseos/os/Packages/s/selinux-policy-3.14.3-139.el8_10.2.noarch.rpm
     repoid: rhel-8-for-ppc64le-baseos-rpms
     size: 684816
@@ -1820,10 +1820,10 @@ arches:
     sourcerpm: nmstate-1.4.6-4.el8_10.src.rpm
   source: []
   module_metadata:
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/ppc64le/appstream/os/repodata/a0b9203ac8a91d8ec281cf5bcd74e53c0939dc58c9f0e77136d7b19f6fef4f58-modules.yaml.gz
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/ppc64le/appstream/os/repodata/d1921085d2e0a2727bbf891b70625ee05afbee3640503b7a8271abe17000829e-modules.yaml.gz
     repoid: rhel-8-for-ppc64le-appstream-rpms
-    size: 880271
-    checksum: sha256:a0b9203ac8a91d8ec281cf5bcd74e53c0939dc58c9f0e77136d7b19f6fef4f58
+    size: 880700
+    checksum: sha256:d1921085d2e0a2727bbf891b70625ee05afbee3640503b7a8271abe17000829e
 - arch: s390x
   packages:
   - url: https://cdn.redhat.com/content/dist/layered/rhel8/s390x/rhocp/4.17/os/Packages/o/openshift-clients-4.17.0-202610221631.p2.g28d0040.assembly.stream.el8.s390x.rpm
@@ -2183,13 +2183,13 @@ arches:
     name: kbd-misc
     evr: 2.0.4-11.el8_10.1
     sourcerpm: kbd-2.0.4-11.el8_10.1.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/s390x/baseos/os/Packages/k/kernel-headers-4.18.0-553.197.1.el8_10.s390x.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/s390x/baseos/os/Packages/k/kernel-headers-4.18.0-553.199.1.el8_10.s390x.rpm
     repoid: rhel-8-for-s390x-baseos-rpms
-    size: 12617468
-    checksum: sha256:2a1d964a1f0dc1076e0c2fd55719ff041021f488df332863198dec946d18348d
+    size: 12621204
+    checksum: sha256:db528319efe4de9960cfb18c54c13c7b00849cd0f78ab774e955379ffec7cb22
     name: kernel-headers
-    evr: 4.18.0-553.197.1.el8_10
-    sourcerpm: kernel-4.18.0-553.197.1.el8_10.src.rpm
+    evr: 4.18.0-553.199.1.el8_10
+    sourcerpm: kernel-4.18.0-553.199.1.el8_10.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel8/8/s390x/baseos/os/Packages/k/keyutils-libs-devel-1.5.10-9.el8.s390x.rpm
     repoid: rhel-8-for-s390x-baseos-rpms
     size: 49208
@@ -2687,13 +2687,13 @@ arches:
     name: python3-varlink
     evr: 29.0.0-1.el8
     sourcerpm: python-varlink-29.0.0-1.el8.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/s390x/baseos/os/Packages/r/rpm-plugin-selinux-4.14.3-34.el8_10.s390x.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/s390x/baseos/os/Packages/r/rpm-plugin-selinux-4.14.3-36.el8_10.s390x.rpm
     repoid: rhel-8-for-s390x-baseos-rpms
-    size: 79264
-    checksum: sha256:7fc78fe1ae938d8adb16a5d282458b05e38bfc540b2a97d69e340b4262ecef1d
+    size: 79760
+    checksum: sha256:1b66ca2853c7658c939e2018ec958712671fa4d29db47b00f353cbe32610ae2d
     name: rpm-plugin-selinux
-    evr: 4.14.3-34.el8_10
-    sourcerpm: rpm-4.14.3-34.el8_10.src.rpm
+    evr: 4.14.3-36.el8_10
+    sourcerpm: rpm-4.14.3-36.el8_10.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel8/8/s390x/baseos/os/Packages/s/selinux-policy-3.14.3-139.el8_10.2.noarch.rpm
     repoid: rhel-8-for-s390x-baseos-rpms
     size: 684816
@@ -2731,10 +2731,10 @@ arches:
     sourcerpm: nmstate-1.4.6-4.el8_10.src.rpm
   source: []
   module_metadata:
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/s390x/appstream/os/repodata/674866acbefbe41b69963ff0a515abb21f0e4ad58a522069e839034c5c1b3807-modules.yaml.gz
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/s390x/appstream/os/repodata/e934aeab58cc9892c7701b43675f411179f54ec6d083cf8683aad813c8740198-modules.yaml.gz
     repoid: rhel-8-for-s390x-appstream-rpms
-    size: 882381
-    checksum: sha256:674866acbefbe41b69963ff0a515abb21f0e4ad58a522069e839034c5c1b3807
+    size: 882762
+    checksum: sha256:e934aeab58cc9892c7701b43675f411179f54ec6d083cf8683aad813c8740198
 - arch: x86_64
   packages:
   - url: https://cdn.redhat.com/content/dist/layered/rhel8/x86_64/rhocp/4.17/os/Packages/o/openshift-clients-4.17.0-202610221631.p2.g28d0040.assembly.stream.el8.x86_64.rpm
@@ -3094,13 +3094,13 @@ arches:
     name: kbd-misc
     evr: 2.0.4-11.el8_10.1
     sourcerpm: kbd-2.0.4-11.el8_10.1.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/x86_64/baseos/os/Packages/k/kernel-headers-4.18.0-553.197.1.el8_10.x86_64.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/x86_64/baseos/os/Packages/k/kernel-headers-4.18.0-553.199.1.el8_10.x86_64.rpm
     repoid: rhel-8-for-x86_64-baseos-rpms
-    size: 12621984
-    checksum: sha256:777960bcde39dca6bbbcd11e92b404b470e8c8455e9b5e9278e0ab2521c9a14d
+    size: 12626436
+    checksum: sha256:a14d08a461b9751e0e708d07f4c2d56d92cd8077aa3c0d702f650d8fe2831b74
     name: kernel-headers
-    evr: 4.18.0-553.197.1.el8_10
-    sourcerpm: kernel-4.18.0-553.197.1.el8_10.src.rpm
+    evr: 4.18.0-553.199.1.el8_10
+    sourcerpm: kernel-4.18.0-553.199.1.el8_10.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel8/8/x86_64/baseos/os/Packages/k/keyutils-libs-devel-1.5.10-9.el8.x86_64.rpm
     repoid: rhel-8-for-x86_64-baseos-rpms
     size: 49216
@@ -3577,13 +3577,13 @@ arches:
     name: python3-varlink
     evr: 29.0.0-1.el8
     sourcerpm: python-varlink-29.0.0-1.el8.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/x86_64/baseos/os/Packages/r/rpm-plugin-selinux-4.14.3-34.el8_10.x86_64.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/x86_64/baseos/os/Packages/r/rpm-plugin-selinux-4.14.3-36.el8_10.x86_64.rpm
     repoid: rhel-8-for-x86_64-baseos-rpms
-    size: 79464
-    checksum: sha256:b083fd527802b74a04473d49655e92917945372703bc9fe9c116ce974cbbcb9f
+    size: 79960
+    checksum: sha256:e076a36d923ba6f24f9bf29d1750daf3bb7d3d8c6d2a512ed884e0e9d25640d0
     name: rpm-plugin-selinux
-    evr: 4.14.3-34.el8_10
-    sourcerpm: rpm-4.14.3-34.el8_10.src.rpm
+    evr: 4.14.3-36.el8_10
+    sourcerpm: rpm-4.14.3-36.el8_10.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel8/8/x86_64/baseos/os/Packages/s/selinux-policy-3.14.3-139.el8_10.2.noarch.rpm
     repoid: rhel-8-for-x86_64-baseos-rpms
     size: 684816
@@ -3621,7 +3621,7 @@ arches:
     sourcerpm: nmstate-1.4.6-4.el8_10.src.rpm
   source: []
   module_metadata:
-  - url: https://cdn.redhat.com/content/dist/rhel8/8/x86_64/appstream/os/repodata/4f1f338171e496281639a79b7ee24b6efd7ccbd6945e3126b14e20cd529a8f8c-modules.yaml.gz
+  - url: https://cdn.redhat.com/content/dist/rhel8/8/x86_64/appstream/os/repodata/79560d6f6ef9482006d637ae4a6eb22ca0d0f15929f4265bf2e0e7526d03e8e1-modules.yaml.gz
     repoid: rhel-8-for-x86_64-appstream-rpms
-    size: 908372
-    checksum: sha256:4f1f338171e496281639a79b7ee24b6efd7ccbd6945e3126b14e20cd529a8f8c
+    size: 908822
+    checksum: sha256:79560d6f6ef9482006d637ae4a6eb22ca0d0f15929f4265bf2e0e7526d03e8e1
