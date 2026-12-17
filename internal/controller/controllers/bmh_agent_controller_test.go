@@ -32,6 +32,7 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/scheme"
@@ -39,6 +40,8 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
 var BASIC_KUBECONFIG = `test`
@@ -170,21 +173,80 @@ var _ = Describe("bmac reconcile", func() {
 			})
 		})
 
-		Context("findBMHByInfraEnv, when both InfraEnv and BMH exist", func() {
-			It("should return the bmh if the lable matches the InfraEnv name", func() {
-				result, err := bmhr.findBMHByInfraEnv(context.Background(), infraEnv)
-				Expect(err).To(BeNil())
-				Expect(result).NotTo(BeEmpty())
-				Expect(result).To(ContainElement(host))
+		Context("mapInfraEnvToBMH, when an InfraEnv event is received", func() {
+			expectedRequest := func(host *bmh_v1alpha1.BareMetalHost) reconcile.Request {
+				return reconcile.Request{NamespacedName: types.NamespacedName{Namespace: host.Namespace, Name: host.Name}}
+			}
+
+			It("should enqueue the BMH if the label matches the InfraEnv name", func() {
+				requests := bmhr.mapInfraEnvToBMH(context.Background(), infraEnv)
+				Expect(requests).To(ContainElement(expectedRequest(host)), "should enqueue the BMH if the label matches the InfraEnv name")
 			})
 
-			It("should return nil if there is no match", func() {
-				noMatchEnv := newInfraEnvImage("no-reference-pointing-at-me", testNamespace, v1beta1.InfraEnvSpec{})
-				Expect(c.Create(ctx, noMatchEnv)).To(BeNil())
+			It("should not require the InfraEnv object to exist in the store (e.g. a delete event)", func() {
+				deletedEnv := newInfraEnvImage("testInfraEnv", testNamespace, v1beta1.InfraEnvSpec{})
+				// Deliberately not created in the fake store, mimics a delete event.
+				requests := bmhr.mapInfraEnvToBMH(context.Background(), deletedEnv)
+				Expect(requests).To(ContainElement(expectedRequest(host)), "should not require the InfraEnv object to exist in the store (e.g. a delete event)")
+			})
 
-				result, err := bmhr.findBMHByInfraEnv(context.Background(), noMatchEnv)
-				Expect(err).To(BeNil())
-				Expect(result).To(BeEmpty())
+			It("should enqueue BMHs even when the InfraEnv is terminating and has no image URL", func() {
+				terminatingEnv := newInfraEnvImage("testInfraEnv", testNamespace, v1beta1.InfraEnvSpec{})
+				now := metav1.Now()
+				terminatingEnv.DeletionTimestamp = &now
+				terminatingEnv.Status = v1beta1.InfraEnvStatus{}
+				requests := bmhr.mapInfraEnvToBMH(context.Background(), terminatingEnv)
+				Expect(requests).To(ContainElement(expectedRequest(host)), "should enqueue BMHs even when the InfraEnv is terminating and has no image URL")
+			})
+
+			It("should enqueue BMHs even when the BMH image already matches the InfraEnv", func() {
+				syncedEnv := newInfraEnvImage("testInfraEnv", testNamespace, v1beta1.InfraEnvSpec{})
+				syncedEnv.Status = v1beta1.InfraEnvStatus{ISODownloadURL: "https://iso.example.com/discovery.iso"}
+				Expect(c.Get(ctx, types.NamespacedName{Namespace: host.Namespace, Name: host.Name}, host)).To(Succeed(), "should enqueue BMHs even when the BMH image already matches the InfraEnv")
+				host.Spec.Image = &bmh_v1alpha1.Image{URL: "https://iso.example.com/discovery.iso"}
+				Expect(c.Update(ctx, host)).To(Succeed(), "should enqueue BMHs even when the BMH image already matches the InfraEnv")
+				requests := bmhr.mapInfraEnvToBMH(context.Background(), syncedEnv)
+				Expect(requests).To(ContainElement(expectedRequest(host)), "should enqueue BMHs even when the BMH image already matches the InfraEnv")
+			})
+
+			It("returns an empty slice when the List fails", func() {
+				failBMH := &listFailingClient{Client: c, failBMHList: true}
+				failingBmhr := &BMACReconciler{
+					Client:               failBMH,
+					APIReader:            c,
+					Scheme:               scheme.Scheme,
+					Log:                  common.GetTestLog(),
+					ConvergedFlowEnabled: true,
+					PauseProvisionedBMHs: true,
+					Installer:            mockInstallerInternal,
+				}
+				requests := failingBmhr.mapInfraEnvToBMH(context.Background(), infraEnv)
+				Expect(requests).ToNot(BeNil(), "returns an empty slice when the List fails")
+				Expect(requests).To(BeEmpty(), "returns an empty slice when the List fails")
+			})
+
+			It("should return no requests if there is no match", func() {
+				noMatchEnv := newInfraEnvImage("no-reference-pointing-at-me", testNamespace, v1beta1.InfraEnvSpec{})
+
+				requests := bmhr.mapInfraEnvToBMH(context.Background(), noMatchEnv)
+				Expect(requests).To(BeEmpty(), "should return no requests if there is no match")
+			})
+
+			It("should not enqueue BMHs from another namespace", func() {
+				otherHost := newBMH("bmh-other-namespace", &bmh_v1alpha1.BareMetalHostSpec{BootMACAddress: "22-33-44-55-66-77"})
+				otherHost.ObjectMeta.Namespace = "other-namespace"
+				otherHost.ObjectMeta.Labels = map[string]string{BMH_INFRA_ENV_LABEL: "testInfraEnv"}
+				otherHost.ObjectMeta.Finalizers = []string{"other-namespace/keep"}
+				Expect(c.Create(ctx, otherHost)).To(BeNil(), "should not enqueue BMHs from another namespace")
+				defer func() {
+					Expect(c.Delete(ctx, otherHost)).To(Succeed(), "should not enqueue BMHs from another namespace")
+				}()
+
+				requests := bmhr.mapInfraEnvToBMH(context.Background(), infraEnv)
+				Expect(requests).To(ContainElement(expectedRequest(host)), "should not enqueue BMHs from another namespace")
+				for _, req := range requests {
+					Expect(req.Namespace).ToNot(Equal("other-namespace"), "should not enqueue BMHs from another namespace")
+				}
 			})
 		})
 	})
@@ -1220,6 +1282,22 @@ var _ = Describe("bmac reconcile", func() {
 			})
 
 			It("Should update agent only once", func() {
+				// Seed the claim recorded by an earlier reconcile: this test measures steady-state writes.
+				seededHost := &bmh_v1alpha1.BareMetalHost{}
+				Expect(c.Get(ctx, types.NamespacedName{Namespace: testNamespace, Name: host.Name}, seededHost)).To(Succeed(), "Should update agent only once")
+				seededHost.Spec.ConsumerRef = &corev1.ObjectReference{
+					APIVersion: aiv1beta1.GroupVersion.String(),
+					Kind:       "InfraEnv",
+					Namespace:  testNamespace,
+					Name:       infraEnv.Name,
+					UID:        infraEnv.UID,
+				}
+				if seededHost.Annotations == nil {
+					seededHost.Annotations = map[string]string{}
+				}
+				seededHost.Annotations[BMH_CONSUMER_CLAIM_ANNOTATION] = recordedBMHClaimReceipt(&corev1.ObjectReference{Namespace: testNamespace, Name: infraEnv.Name, UID: infraEnv.UID})
+				Expect(c.Update(ctx, seededHost)).To(Succeed(), "Should update agent only once")
+
 				mockClient := NewMockK8sClient(mockCtrl)
 				bmhr.Client = mockClient
 				mockClient.EXPECT().Get(gomock.Any(), gomock.AssignableToTypeOf(types.NamespacedName{}), gomock.AssignableToTypeOf(&v1beta1.InfraEnv{})).DoAndReturn(
@@ -1228,11 +1306,7 @@ var _ = Describe("bmac reconcile", func() {
 					},
 				).Times(2)
 
-				mockClient.EXPECT().Get(gomock.Any(), gomock.AssignableToTypeOf(types.NamespacedName{}), gomock.AssignableToTypeOf(&bmh_v1alpha1.BareMetalHost{})).DoAndReturn(
-					func(ctx context.Context, name types.NamespacedName, bmh *bmh_v1alpha1.BareMetalHost, opts ...client.GetOption) error {
-						return c.Get(ctx, name, bmh, opts...)
-					},
-				).Times(2)
+				mockClient.EXPECT().Get(gomock.Any(), gomock.AssignableToTypeOf(types.NamespacedName{}), gomock.AssignableToTypeOf(&bmh_v1alpha1.BareMetalHost{})).Times(0)
 
 				mockClient.EXPECT().List(gomock.Any(), gomock.AssignableToTypeOf(&v1beta1.AgentList{}), gomock.Any()).DoAndReturn(
 					func(ctx context.Context, agentList *v1beta1.AgentList, namespace client.InNamespace) error {
@@ -1645,6 +1719,15 @@ var _ = Describe("bmac reconcile", func() {
 				Expect(spokeMachine.ObjectMeta.Labels).To(HaveKey(MACHINE_TYPE))
 				Expect(spokeMachine.ObjectMeta.Labels[MACHINE_TYPE]).To(Equal(string(models.HostRoleWorker)))
 				Expect(string(spokeMachine.Spec.ProviderSpec.Value.Raw)).To(ContainSubstring(imageURL))
+
+				By("Checking the hub BMH is still reserved for its InfraEnv")
+				hubHost := &bmh_v1alpha1.BareMetalHost{}
+				err = c.Get(ctx, types.NamespacedName{Name: host_day2.Name, Namespace: testNamespace}, hubHost)
+				Expect(err).To(BeNil(), "should create spoke BMH for day 2 host with worker role when it's installing - happy flow")
+				Expect(hubHost.Spec.ConsumerRef).ToNot(BeNil(), "should create spoke BMH for day 2 host with worker role when it's installing - happy flow")
+				Expect(hubHost.Spec.ConsumerRef.APIVersion).To(Equal(aiv1beta1.GroupVersion.String()), "should create spoke BMH for day 2 host with worker role when it's installing - happy flow")
+				Expect(hubHost.Spec.ConsumerRef.Kind).To(Equal("InfraEnv"), "should create spoke BMH for day 2 host with worker role when it's installing - happy flow")
+				Expect(hubHost.Spec.ConsumerRef.Name).To(Equal("testInfraEnv"), "should create spoke BMH for day 2 host with worker role when it's installing - happy flow")
 			})
 			It("should backfill spoke BMH & Machine when a day 2 Agent completes after MCS cert injection", func() {
 				// Replace the master Machine with one that uses customDeploy and empty image data,
@@ -3197,6 +3280,14 @@ var _ = Describe("bmac reconcile", func() {
 				BMH_HARDWARE_DETAILS_ANNOTATION: "{}",
 				BMH_INSPECT_ANNOTATION:          "disabled",
 			}
+			host.Spec.ConsumerRef = &corev1.ObjectReference{
+				APIVersion: aiv1beta1.GroupVersion.String(),
+				Kind:       "InfraEnv",
+				Namespace:  testNamespace,
+				Name:       infraEnv.Name,
+				UID:        infraEnv.UID,
+			}
+			host.ObjectMeta.Annotations[BMH_CONSUMER_CLAIM_ANNOTATION] = recordedBMHClaimReceipt(&corev1.ObjectReference{Namespace: testNamespace, Name: infraEnv.Name, UID: infraEnv.UID})
 			host.ObjectMeta.Finalizers = []string{BMH_FINALIZER_NAME}
 			Expect(c.Create(ctx, host)).To(BeNil())
 
@@ -3337,8 +3428,10 @@ var _ = Describe("bmac reconcile", func() {
 			mockClient := NewMockK8sClient(mockCtrl)
 
 			originalClient := bmhr.Client
+			originalAPIReader := bmhr.APIReader
 			bmhr.Client = mockClient
-			defer func() { bmhr.Client = originalClient }()
+			bmhr.APIReader = mockClient
+			defer func() { bmhr.Client = originalClient; bmhr.APIReader = originalAPIReader }()
 
 			host := newBMH("bmh-d8", &bmh_v1alpha1.BareMetalHostSpec{})
 			host.ObjectMeta.Labels = map[string]string{
@@ -3349,11 +3442,6 @@ var _ = Describe("bmac reconcile", func() {
 			mockClient.EXPECT().Get(gomock.Any(), gomock.AssignableToTypeOf(types.NamespacedName{}), gomock.AssignableToTypeOf(&bmh_v1alpha1.BareMetalHost{})).DoAndReturn(
 				func(ctx context.Context, name types.NamespacedName, bmh *bmh_v1alpha1.BareMetalHost, opts ...client.GetOption) error {
 					return c.Get(ctx, name, bmh, opts...)
-				},
-			)
-			mockClient.EXPECT().List(gomock.Any(), gomock.AssignableToTypeOf(&v1beta1.AgentList{}), gomock.Any()).DoAndReturn(
-				func(ctx context.Context, agentList *v1beta1.AgentList, namespace client.InNamespace) error {
-					return c.List(ctx, agentList, namespace)
 				},
 			)
 			mockClient.EXPECT().Get(gomock.Any(), gomock.AssignableToTypeOf(types.NamespacedName{}), gomock.AssignableToTypeOf(&v1beta1.InfraEnv{})).Return(
@@ -3486,7 +3574,10 @@ var _ = Describe("bmac reconcile - converged flow enabled", func() {
 			updatedHost := &bmh_v1alpha1.BareMetalHost{}
 			err = c.Get(ctx, types.NamespacedName{Name: host.Name, Namespace: testNamespace}, updatedHost)
 			Expect(err).To(BeNil())
-			Expect(updatedHost.ObjectMeta.Annotations).To(BeNil())
+			// the only annotation is the claim receipt recorded by the reconcile itself
+			Expect(updatedHost.ObjectMeta.Annotations).To(Equal(map[string]string{
+				BMH_CONSUMER_CLAIM_ANNOTATION: recordedBMHClaimReceipt(&corev1.ObjectReference{Namespace: testNamespace, Name: infraEnv.Name, UID: infraEnv.UID}),
+			}), "should not disable the BMH hardware inspection")
 		})
 
 		It("should not disable cleaning in the BMH", func() {
@@ -3502,8 +3593,10 @@ var _ = Describe("bmac reconcile - converged flow enabled", func() {
 			err = c.Get(ctx, types.NamespacedName{Name: "bmh-reconcile", Namespace: testNamespace}, updatedHost)
 			Expect(err).To(BeNil())
 			Expect(updatedHost.Spec.AutomatedCleaningMode).To(Equal(bmh_v1alpha1.CleaningModeMetadata))
-			// check that the host isn't detached
-			Expect(updatedHost.ObjectMeta.Annotations).To(BeNil())
+			// check that the host isn't detached; the only annotation is the claim receipt
+			Expect(updatedHost.ObjectMeta.Annotations).To(Equal(map[string]string{
+				BMH_CONSUMER_CLAIM_ANNOTATION: recordedBMHClaimReceipt(&corev1.ObjectReference{Namespace: testNamespace, Name: infraEnv.Name, UID: infraEnv.UID}),
+			}), "should not disable cleaning in the BMH")
 		})
 
 		It("should set custom deploy method in the BMH when PPI is ready with assisted-service image", func() {
@@ -3537,8 +3630,10 @@ var _ = Describe("bmac reconcile - converged flow enabled", func() {
 			err = c.Get(ctx, types.NamespacedName{Name: "bmh-reconcile", Namespace: testNamespace}, updatedHost)
 			Expect(err).To(BeNil())
 			Expect(updatedHost.Spec.CustomDeploy.Method).To(Equal(ASSISTED_DEPLOY_METHOD))
-			// check that the host isn't detached
-			Expect(updatedHost.ObjectMeta.Annotations).To(BeNil())
+			// check that the host isn't detached; the only annotation is the claim receipt
+			Expect(updatedHost.ObjectMeta.Annotations).To(Equal(map[string]string{
+				BMH_CONSUMER_CLAIM_ANNOTATION: recordedBMHClaimReceipt(&corev1.ObjectReference{Namespace: testNamespace, Name: infraEnv.Name, UID: infraEnv.UID}),
+			}), "should set custom deploy method in the BMH when PPI is ready with assisted-service image")
 		})
 
 		It("should not set custom deploy method when PPI does not exist", func() {
@@ -4243,7 +4338,35 @@ var _ = Describe("handleBMHFinalizer", func() {
 					Hostname:              "agent.example.com",
 				}
 				agent = newAgent("test-agent", testNamespace, agentSpec)
+				agent.Status.Inventory = aiv1beta1.HostInventory{
+					Interfaces: []aiv1beta1.HostInterface{{Name: "eth0", MacAddress: "12-34-56-78-9A-BC"}},
+				}
+				bmh.Spec.BootMACAddress = "12-34-56-78-9A-BC"
 				mockSpokeClient = spoke_k8s_client.NewMockSpokeK8sClient(mockCtrl)
+
+				// The drain gate authorizes work only for a claimed host; seed a
+				// BMAC reservation for the selected environment and mock the
+				// fresh InfraEnv re-read used to verify it.
+				uid := types.UID("5f1c3d6e-9a8b-4c5d-a6b7-8c9d0e1f2a3b")
+				bmh.Spec.ConsumerRef = &corev1.ObjectReference{
+					APIVersion: aiv1beta1.GroupVersion.String(),
+					Kind:       "InfraEnv",
+					Namespace:  testNamespace,
+					Name:       "testInfraEnv",
+					UID:        uid,
+				}
+				bmh.ObjectMeta.Annotations[BMH_CONSUMER_CLAIM_ANNOTATION] = testNamespace + "/testInfraEnv@" + string(uid)
+				envKey := types.NamespacedName{Name: "testInfraEnv", Namespace: testNamespace}
+				mockClient.EXPECT().Get(ctx, envKey, gomock.AssignableToTypeOf(&aiv1beta1.InfraEnv{})).DoAndReturn(
+					func(_ context.Context, _ client.ObjectKey, env *aiv1beta1.InfraEnv, _ ...client.GetOption) error {
+						env.UID = uid
+						return nil
+					}).AnyTimes()
+				mockClient.EXPECT().List(ctx, gomock.AssignableToTypeOf(&aiv1beta1.AgentList{}), client.InNamespace(testNamespace)).DoAndReturn(
+					func(_ context.Context, list *aiv1beta1.AgentList, _ ...client.ListOption) error {
+						list.Items = []aiv1beta1.Agent{*agent.DeepCopy()}
+						return nil
+					}).AnyTimes()
 			})
 
 			setupSpokeClient := func() {
@@ -4350,6 +4473,59 @@ var _ = Describe("handleBMHFinalizer", func() {
 				annotations := bmh.GetAnnotations()
 				Expect(annotations).To(HaveKeyWithValue(BMH_NODE_DRAIN_STATUS_ANNOTATION, HavePrefix("failed to drain node")))
 				validateStartAnnotation(bmh.GetAnnotations())
+			})
+
+			It("does not re-drain a node whose drain is already recorded", func() {
+				setAnnotation(&bmh.ObjectMeta, BMH_NODE_DRAIN_STATUS_ANNOTATION, drainStatusSuccess)
+
+				// No drain mocks are configured: the drain must not run, and
+				// gomock will fail the test if it does.
+				res := bmhr.handleBMHFinalizer(ctx, bmhr.Log, bmh, agent)
+				_, err := res.Result()
+				Expect(err).NotTo(HaveOccurred())
+				Expect(bmh.GetAnnotations()).To(HaveKeyWithValue(BMH_NODE_DRAIN_STATUS_ANNOTATION, drainStatusSuccess))
+			})
+
+			It("stops cleanly when the drain timeout annotation is malformed", func() {
+				setAnnotation(&bmh.ObjectMeta, BMH_NODE_DRAIN_TIMEOUT_ANNOTATION, "abc")
+				setAnnotation(&bmh.ObjectMeta, BMH_NODE_DRAIN_START_ANNOTATION, time.Now().UTC().Truncate(time.Second).Format(time.RFC3339))
+
+				res := bmhr.handleBMHFinalizer(ctx, bmhr.Log, bmh, agent)
+				innerResult, err := res.Result()
+				Expect(err).NotTo(HaveOccurred())
+				Expect(innerResult.Requeue).To(BeFalse()) //nolint:staticcheck // Deprecated but require more changes
+				Expect(bmh.GetAnnotations()).To(HaveKeyWithValue(BMH_NODE_DRAIN_STATUS_ANNOTATION, HavePrefix("failed to check node drain timeout")))
+			})
+
+			It("times out a stuck drain that has no target annotation recorded", func() {
+				setAnnotation(&bmh.ObjectMeta, BMH_NODE_DRAIN_TIMEOUT_ANNOTATION, "1m")
+				startTimestamp := time.Now().UTC().Add(-time.Minute * 2).Truncate(time.Second).Format(time.RFC3339)
+				setAnnotation(&bmh.ObjectMeta, BMH_NODE_DRAIN_START_ANNOTATION, startTimestamp)
+				setAnnotation(&bmh.ObjectMeta, BMH_NODE_DRAIN_STATUS_ANNOTATION, drainStatusInProgress)
+
+				// No drain target was recorded yet (as is the case during any
+				// in-flight drain). The expired budget must trip the timeout;
+				// no drain attempt must be made.
+				res := bmhr.handleBMHFinalizer(ctx, bmhr.Log, bmh, agent)
+				_, err := res.Result()
+				Expect(err).NotTo(HaveOccurred())
+				Expect(bmh.GetAnnotations()).To(HaveKeyWithValue(BMH_NODE_DRAIN_STATUS_ANNOTATION, drainStatusTimeout))
+				Expect(bmh.GetAnnotations()).To(HaveKeyWithValue(BMH_NODE_DRAIN_START_ANNOTATION, startTimestamp))
+			})
+
+			It("does not re-mark a completed drain as timed out when the budget has expired", func() {
+				setAnnotation(&bmh.ObjectMeta, BMH_NODE_DRAIN_STATUS_ANNOTATION, drainStatusSuccess)
+				setAnnotation(&bmh.ObjectMeta, BMH_NODE_DRAIN_TIMEOUT_ANNOTATION, "1m")
+				startTimestamp := time.Now().UTC().Add(-time.Hour * 2).Truncate(time.Second).Format(time.RFC3339)
+				setAnnotation(&bmh.ObjectMeta, BMH_NODE_DRAIN_START_ANNOTATION, startTimestamp)
+
+				// No drain mocks are configured: the drain must not run, and
+				// gomock will fail the test if it does.
+				res := bmhr.handleBMHFinalizer(ctx, bmhr.Log, bmh, agent)
+				innerResult, err := res.Result()
+				Expect(err).NotTo(HaveOccurred())
+				Expect(innerResult.Requeue).To(BeTrue()) //nolint:staticcheck // Deprecated but require more changes
+				Expect(bmh.GetAnnotations()[BMH_NODE_DRAIN_STATUS_ANNOTATION]).To(Equal(drainStatusSuccess))
 			})
 
 			It("doesn't run drain if the operation times out", func() {
@@ -4887,6 +5063,61 @@ var _ = Describe("reconcileBMHStaleProvisioning", func() {
 			Expect(host.ObjectMeta.Annotations).To(HaveKey(BMH_DETACHED_ANNOTATION))
 			// Marker unchanged — still "remediating"; Phase 4 removes it.
 			Expect(host.ObjectMeta.Annotations).To(HaveKeyWithValue(BMH_STALE_PROVISIONING_ANNOTATION, staleProvisioningRemediating))
+		})
+
+		It("rejects a stale status correction and leaves the live status untouched", func() {
+			// Same preconditions as Phase 3, but the status patch conflicts with
+			// an unrelated write. The patch must carry the observed resourceVersion,
+			// the conflict must surface, and the persisted status must stay put.
+			var captured []byte
+			schemes := GetKubeClientSchemes()
+			conflicting := fakeclient.NewClientBuilder().WithScheme(schemes).
+				WithStatusSubresource(&bmh_v1alpha1.BareMetalHost{}).
+				WithInterceptorFuncs(interceptor.Funcs{
+					SubResourcePatch: func(ctx context.Context, cl client.Client, subResourceName string, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
+						if subResourceName == "status" {
+							data, err := patch.Data(obj)
+							Expect(err).ToNot(HaveOccurred(), "rejects a stale status correction and leaves the live status untouched")
+							captured = data
+							return k8serrors.NewConflict(schema.GroupResource{Group: "metal3.io", Resource: "baremetalhosts"}, obj.GetName(), fmt.Errorf("the object has been modified"))
+						}
+						return cl.SubResource(subResourceName).Patch(ctx, obj, patch, opts...)
+					},
+				}).Build()
+
+			cd := &hivev1.ClusterDeployment{
+				ObjectMeta: metav1.ObjectMeta{Name: "test-cd", Namespace: testNamespace},
+				Spec:       hivev1.ClusterDeploymentSpec{Installed: true},
+			}
+			conflictingHost := host.DeepCopy()
+			conflictingHost.ResourceVersion = ""
+			Expect(conflicting.Create(ctx, cd)).To(Succeed(), "rejects a stale status correction and leaves the live status untouched")
+			Expect(conflicting.Create(ctx, conflictingHost)).To(Succeed(), "rejects a stale status correction and leaves the live status untouched")
+
+			conflictingBmhr := &BMACReconciler{
+				Client:                              conflicting,
+				APIReader:                           conflicting,
+				Scheme:                              scheme.Scheme,
+				Log:                                 common.GetTestLog(),
+				spokeClient:                         fakeclient.NewClientBuilder().WithScheme(schemes).Build(),
+				ConvergedFlowEnabled:                true,
+				PauseProvisionedBMHs:                true,
+				StaleProvisioningRemediationEnabled: true,
+				Installer:                           mockInstallerInternal,
+			}
+
+			result := conflictingBmhr.reconcileBMHStaleProvisioning(ctx, conflictingBmhr.Log, conflictingHost, agent)
+			stale, isStale := result.(reconcileError)
+			Expect(isStale).To(BeTrue(), "expected the status patch conflict to surface as a reconcileError, got %T", result)
+			Expect(stale.err).To(HaveOccurred(), "rejects a stale status correction and leaves the live status untouched")
+
+			Expect(captured).ToNot(BeNil(), "the status patch attempt must have been recorded")
+			meta := patchDataField(captured, "metadata")
+			Expect(meta).To(HaveKeyWithValue("resourceVersion", conflictingHost.ResourceVersion), "rejects a stale status correction and leaves the live status untouched")
+
+			persisted := &bmh_v1alpha1.BareMetalHost{}
+			Expect(conflicting.Get(ctx, types.NamespacedName{Name: conflictingHost.Name, Namespace: conflictingHost.Namespace}, persisted)).To(Succeed(), "rejects a stale status correction and leaves the live status untouched")
+			Expect(persisted.Status.Provisioning.State).To(Equal(bmh_v1alpha1.StateProvisioning), "rejects a stale status correction and leaves the live status untouched")
 		})
 	})
 

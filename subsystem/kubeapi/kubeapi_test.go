@@ -57,6 +57,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	k8sclient "sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
 const (
@@ -627,6 +628,12 @@ func getBmhCRD(ctx context.Context, client k8sclient.Client, key types.Namespace
 	err := client.Get(ctx, key, bmh)
 	Expect(err).To(BeNil())
 	return bmh
+}
+
+// setBMHAnnotation sets a single BMH annotation, preserving BMAC's private
+// receipt annotation (and any other unrelated annotations).
+func setBMHAnnotation(bmh *metal3_v1alpha1.BareMetalHost, key, value string) {
+	metav1.SetMetaDataAnnotation(&bmh.ObjectMeta, key, value)
 }
 
 func getPPICRD(ctx context.Context, client k8sclient.Client, key types.NamespacedName) *metal3_v1alpha1.PreprovisioningImage {
@@ -2513,7 +2520,7 @@ location = "%s"
 		Eventually(func() error {
 			bmh := getBmhCRD(ctx, kubeClient, bmhKey)
 			bmh.SetLabels(map[string]string{controllers.BMH_INFRA_ENV_LABEL: infraNsName.Name})
-			bmh.SetAnnotations(map[string]string{controllers.BMH_AGENT_IGNITION_CONFIG_OVERRIDES: fakeIgnitionConfigOverride})
+			setBMHAnnotation(bmh, controllers.BMH_AGENT_IGNITION_CONFIG_OVERRIDES, fakeIgnitionConfigOverride)
 			return kubeClient.Update(ctx, bmh)
 		}, "30s", "10s").Should(BeNil())
 
@@ -2539,7 +2546,7 @@ location = "%s"
 
 		Eventually(func() error {
 			bmh := getBmhCRD(ctx, kubeClient, bmhKey)
-			bmh.SetAnnotations(map[string]string{controllers.BMH_AGENT_IGNITION_CONFIG_OVERRIDES: ""})
+			setBMHAnnotation(bmh, controllers.BMH_AGENT_IGNITION_CONFIG_OVERRIDES, "")
 			return kubeClient.Update(ctx, bmh)
 		}, "30s", "10s").Should(BeNil())
 
@@ -2583,7 +2590,7 @@ location = "%s"
 
 		Eventually(func() error {
 			bmh := getBmhCRD(ctx, kubeClient, bmhKey)
-			bmh.SetAnnotations(map[string]string{controllers.NODE_LABEL_PREFIX + "my-label": "blah"})
+			setBMHAnnotation(bmh, controllers.NODE_LABEL_PREFIX+"my-label", "blah")
 			bmh.SetLabels(map[string]string{controllers.BMH_INFRA_ENV_LABEL: infraNsName.Name})
 			return kubeClient.Update(ctx, bmh)
 		}, "30s", "10s").Should(BeNil())
@@ -2604,7 +2611,13 @@ location = "%s"
 		By("Clean node labels")
 		Eventually(func() error {
 			bmh := getBmhCRD(ctx, kubeClient, bmhKey)
-			bmh.SetAnnotations(make(map[string]string))
+			annotations := bmh.GetAnnotations()
+			for k := range annotations {
+				if strings.HasPrefix(k, controllers.NODE_LABEL_PREFIX) {
+					delete(annotations, k)
+				}
+			}
+			bmh.SetAnnotations(annotations)
 			return kubeClient.Update(ctx, bmh)
 		}, "30s", "10s").Should(BeNil())
 
@@ -2853,7 +2866,7 @@ location = "%s"
 		Eventually(func() error {
 			bmh := getBmhCRD(ctx, kubeClient, bmhKey)
 			bmh.SetLabels(map[string]string{controllers.BMH_INFRA_ENV_LABEL: infraNsName.Name})
-			bmh.SetAnnotations(map[string]string{controllers.BMH_AGENT_INSTALLER_ARGS: installerArgs})
+			setBMHAnnotation(bmh, controllers.BMH_AGENT_INSTALLER_ARGS, installerArgs)
 			return kubeClient.Update(ctx, bmh)
 		}, "30s", "10s").Should(BeNil())
 
@@ -2885,7 +2898,7 @@ location = "%s"
 
 		Eventually(func() error {
 			bmh := getBmhCRD(ctx, kubeClient, bmhKey)
-			bmh.SetAnnotations(map[string]string{controllers.BMH_AGENT_INSTALLER_ARGS: ""})
+			setBMHAnnotation(bmh, controllers.BMH_AGENT_INSTALLER_ARGS, "")
 			return kubeClient.Update(ctx, bmh)
 		}, "30s", "10s").Should(BeNil())
 
@@ -5856,6 +5869,72 @@ var _ = Describe("bmac reconcile flow", func() {
 	})
 
 	Context("sno reconcile flow", func() {
+		It("reserves the infraenv as the BMH consumer", func() {
+			bmh = getBmhCRD(ctx, kubeClient, bmhNsName)
+			bmh.Spec.BootMACAddress = getAgentMac(ctx, kubeClient, agentNsName)
+			bmh.SetLabels(map[string]string{controllers.BMH_INFRA_ENV_LABEL: infraNsName.Name})
+			Expect(kubeClient.Update(ctx, bmh)).ToNot(HaveOccurred(), "reserves the infraenv as the BMH consumer")
+
+			Eventually(func() bool {
+				bmh = getBmhCRD(ctx, kubeClient, bmhNsName)
+				return bmh.Spec.Image != nil && bmh.Spec.Image.URL != ""
+			}, "90s", "10s").Should(Equal(true))
+
+			Expect(bmh.Spec.AutomatedCleaningMode).To(Equal(metal3_v1alpha1.CleaningModeDisabled), "reserves the infraenv as the BMH consumer")
+			Expect(bmh.ObjectMeta.Annotations).To(HaveKey(controllers.BMH_INSPECT_ANNOTATION), "reserves the infraenv as the BMH consumer")
+			Expect(bmh.ObjectMeta.Annotations[controllers.BMH_INSPECT_ANNOTATION]).To(Equal("disabled"), "reserves the infraenv as the BMH consumer")
+
+			infraEnv := getInfraEnvCRD(ctx, kubeClient, infraNsName)
+			bmh = getBmhCRD(ctx, kubeClient, bmhNsName)
+			Expect(bmh.Spec.ConsumerRef).ToNot(BeNil(), "reserves the infraenv as the BMH consumer")
+			Expect(bmh.Spec.ConsumerRef.APIVersion).To(Equal(v1beta1.GroupVersion.String()), "reserves the infraenv as the BMH consumer")
+			Expect(bmh.Spec.ConsumerRef.Kind).To(Equal("InfraEnv"), "reserves the infraenv as the BMH consumer")
+			Expect(bmh.Spec.ConsumerRef.Namespace).To(Equal(infraNsName.Namespace), "reserves the infraenv as the BMH consumer")
+			Expect(bmh.Spec.ConsumerRef.Name).To(Equal(infraNsName.Name), "reserves the infraenv as the BMH consumer")
+			Expect(bmh.Spec.ConsumerRef.UID).To(Equal(infraEnv.UID), "reserves the infraenv as the BMH consumer")
+		})
+
+		It("releases the BMH consumerRef when the host is opted out of management", func() {
+			bmh = getBmhCRD(ctx, kubeClient, bmhNsName)
+			bmh.Spec.BootMACAddress = getAgentMac(ctx, kubeClient, agentNsName)
+			bmh.SetLabels(map[string]string{controllers.BMH_INFRA_ENV_LABEL: infraNsName.Name})
+			Expect(kubeClient.Update(ctx, bmh)).ToNot(HaveOccurred(), "releases the BMH consumerRef when the host is opted out of management")
+
+			Eventually(func() bool {
+				bmh = getBmhCRD(ctx, kubeClient, bmhNsName)
+				return bmh.Spec.Image != nil && bmh.Spec.Image.URL != ""
+			}, "90s", "10s").Should(Equal(true))
+
+			infraEnv := getInfraEnvCRD(ctx, kubeClient, infraNsName)
+			Eventually(func() bool {
+				bmh = getBmhCRD(ctx, kubeClient, bmhNsName)
+				return bmh.Spec.ConsumerRef != nil &&
+					bmh.Spec.ConsumerRef.APIVersion == v1beta1.GroupVersion.String() &&
+					bmh.Spec.ConsumerRef.Kind == "InfraEnv" &&
+					bmh.Spec.ConsumerRef.Namespace == infraNsName.Namespace &&
+					bmh.Spec.ConsumerRef.Name == infraNsName.Name &&
+					bmh.Spec.ConsumerRef.UID == infraEnv.UID &&
+					controllerutil.ContainsFinalizer(bmh, controllers.BMH_FINALIZER_NAME) &&
+					bmh.GetAnnotations()[controllers.BMH_CONSUMER_CLAIM_ANNOTATION] == fmt.Sprintf("%s/%s@%s", infraNsName.Namespace, infraNsName.Name, infraEnv.UID)
+			}, "90s", "10s").Should(Equal(true), "opt-out must start from a claimed host with the BMAC receipt recorded")
+
+			Eventually(func() error {
+				bmh = getBmhCRD(ctx, kubeClient, bmhNsName)
+				if _, found := bmh.GetLabels()[controllers.BMH_INFRA_ENV_LABEL]; !found {
+					return nil
+				}
+				delete(bmh.Labels, controllers.BMH_INFRA_ENV_LABEL)
+				return kubeClient.Update(ctx, bmh)
+			}, "30s", "5s").ShouldNot(HaveOccurred(), "releases the BMH consumerRef when the host is opted out of management")
+
+			Eventually(func() bool {
+				bmh = getBmhCRD(ctx, kubeClient, bmhNsName)
+				return bmh.Spec.ConsumerRef == nil
+			}, "90s", "10s").Should(Equal(true))
+			Expect(bmh.GetFinalizers()).ToNot(ContainElement(controllers.BMH_FINALIZER_NAME), "releases the BMH consumerRef when the host is opted out of management")
+			Expect(bmh.GetAnnotations()).ToNot(HaveKey(controllers.BMH_CONSUMER_CLAIM_ANNOTATION), "releases the BMH consumerRef when the host is opted out of management")
+		})
+
 		It("reconciles the infraenv", func() {
 			bmh = getBmhCRD(ctx, kubeClient, bmhNsName)
 			bmh.Spec.BootMACAddress = getAgentMac(ctx, kubeClient, agentNsName)
