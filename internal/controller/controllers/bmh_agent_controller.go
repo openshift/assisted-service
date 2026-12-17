@@ -113,12 +113,20 @@ const (
 	BMH_NODE_DRAIN_START_ANNOTATION   = "bmac.agent-install.openshift.io/drain-started-at"
 	BMH_NODE_DRAIN_TIMEOUT_ANNOTATION = "bmac.agent-install.openshift.io/drain-timeout" // in time.Duration format
 	BMH_NODE_DRAIN_STATUS_ANNOTATION  = "bmac.agent-install.openshift.io/drain-status"
+	BMH_NODE_DRAIN_AGENT_ANNOTATION   = "bmac.agent-install.openshift.io/drain-agent"
 
 	BMH_AGENT_FENCING_CREDENTIALS_SECRET_NAME   = "bmac.agent-install.openshift.io/fencing-credentials-secret-name"   // nolint: gosec
 	BMH_AGENT_CREATE_FENCING_CREDENTIALS_SECRET = "bmac.agent-install.openshift.io/create-fencing-credentials-secret" // nolint: gosec
 	AGENT_FENCING_NAME_FORMAT                   = "%s-fencing-credentials"
 
 	BMH_STALE_PROVISIONING_ANNOTATION = "bmac.agent-install.openshift.io/stale-provisioning-remediation"
+
+	// BMH_CONSUMER_CLAIM_ANNOTATION is a private bookkeeping annotation written
+	// by BMAC alongside spec.consumerRef. It is a receipt that lets BMAC
+	// recognize its own claims across label changes and InfraEnv restores; it
+	// is not a lock.
+	BMH_CONSUMER_CLAIM_ANNOTATION = "bmac.agent-install.openshift.io/consumer-claim"
+	bmacAnnotationOwnerValue      = "assisted-service-controller"
 
 	drainStatusSuccess    = "drain succeeded"
 	drainStatusInProgress = "draining in progress"
@@ -259,18 +267,42 @@ func (r *BMACReconciler) Reconcile(origCtx context.Context, req ctrl.Request) (c
 	log.Debug("BareMetalHost Reconcile started")
 	bmh := &bmh_v1alpha1.BareMetalHost{}
 
-	if err := r.Get(ctx, req.NamespacedName, bmh); err != nil {
+	// Read the BMH from the API (not the informer cache) so the ownership
+	// decision and the deferred snapshot agree on the host's current state.
+	reader := uncachedReader(r.Client, r.APIReader)
+	if err := reader.Get(ctx, req.NamespacedName, bmh); err != nil {
 		if !k8serrors.IsNotFound(err) {
 			return reconcileError{err: err}.Result()
 		}
 		return reconcileComplete{}.Result()
 	}
 
+	infraEnv, err := r.findInfraEnvForBMH(ctx, log, bmh)
+	if err != nil {
+		return reconcileError{err: err}.Result()
+	}
+
+	// Reserve the host for this controller before any work happens. If the
+	// host is not ours to manage — foreign consumer, ended selection or a
+	// terminating InfraEnv — the gate leaves it untouched (except possibly
+	// retiring BMAC-private bookkeeping) and the reconcile stops here.
+	// Downstream steps must use the confirmed InfraEnv returned here: the
+	// cached instance may be a different incarnation of the same name.
+	confirmedEnv, proceed, err := r.prepareBMHClaim(ctx, log, bmh, infraEnv)
+	if err != nil {
+		return reconcileError{err: err}.Result()
+	}
+	if !proceed {
+		return reconcileComplete{}.Result()
+	}
+	infraEnv = confirmedEnv
+
+	// Initialize the deferred optimistic patch from the post-claim object.
 	bmhPatch := client.MergeFromWithOptions(bmh.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	defer func() {
-		if err := patch.IfNeeded(ctx, r.Client, bmh, bmhPatch, log); err != nil {
-			log.WithError(err).Error("failed to patch BMH")
-			retErr = errors.Join(retErr, err)
+		if patchErr := patch.IfNeeded(ctx, r.Client, bmh, bmhPatch, log); patchErr != nil {
+			log.WithError(patchErr).Error("failed to patch BMH")
+			retErr = errors.Join(retErr, patchErr)
 		}
 	}()
 
@@ -279,7 +311,10 @@ func (r *BMACReconciler) Reconcile(origCtx context.Context, req ctrl.Request) (c
 	// What happens if we do the reconcile on a BMH that
 	// is in a Deprovisioning state?
 
-	agent := r.findAgent(ctx, bmh)
+	agent, err := r.findAgent(ctx, bmh)
+	if err != nil {
+		return reconcileError{err: err}.Result()
+	}
 	if agent != nil {
 		log = log.WithFields(logrus.Fields{
 			"agent":           agent.Name,
@@ -292,10 +327,6 @@ func (r *BMACReconciler) Reconcile(origCtx context.Context, req ctrl.Request) (c
 				retErr = errors.Join(retErr, err)
 			}
 		}()
-	}
-	infraEnv, err := r.findInfraEnvForBMH(ctx, log, bmh)
-	if err != nil {
-		return reconcileError{err: err}.Result()
 	}
 
 	// Ensure BMH is labeled for backup if it's referenced by an InfraEnv
@@ -378,11 +409,19 @@ func (r *BMACReconciler) Reconcile(origCtx context.Context, req ctrl.Request) (c
 // If the BMH is being deleted, the associated node is drained and the agent (if any) is annotated and deleted before the BMH is allowed to be removed
 // Finalizer handling is only run if the user has annotated the BMH and converged flow is enabled,
 // or, when the BMH is annotated with 'paused' annotation.
+//
+// Callers are expected to have passed the consumer-claim gate in Reconcile.
+// A terminating BMH that carries a recorded claim keeps it until the deletion
+// work below completes; the claim and receipt are released in the same
+// version-checked write that removes this controller's finalizer.
 func (r *BMACReconciler) handleBMHFinalizer(ctx context.Context, log logrus.FieldLogger, bmh *bmh_v1alpha1.BareMetalHost, agent *aiv1beta1.Agent) reconcileResult {
-	// return immediately and ensure our finalizer doesn't exist if the BMH is not one of ours (has the infraenv label)
+	// return immediately and ensure our finalizer doesn't exist if the BMH is not one of ours (has the infraenv label).
+	// A terminating BMH with a recorded claim is an exception: deletion work takes precedence over the vanished selection.
 	if _, present := bmh.Labels[BMH_INFRA_ENV_LABEL]; !present {
-		controllerutil.RemoveFinalizer(bmh, BMH_FINALIZER_NAME)
-		return reconcileComplete{stop: true}
+		if bmh.ObjectMeta.DeletionTimestamp.IsZero() || !hasRecordedBMHClaim(bmh) {
+			controllerutil.RemoveFinalizer(bmh, BMH_FINALIZER_NAME)
+			return reconcileComplete{stop: true}
+		}
 	}
 
 	if bmh.ObjectMeta.DeletionTimestamp.IsZero() {
@@ -390,33 +429,72 @@ func (r *BMACReconciler) handleBMHFinalizer(ctx context.Context, log logrus.Fiel
 		return reconcileComplete{}
 	}
 
-	var removeAgentOnDelete bool
-	if _, has_annotation := bmh.GetAnnotations()[BMH_DELETE_ANNOTATION]; has_annotation && r.ConvergedFlowEnabled {
+	removeAgentOnDelete := r.shouldRemoveAgentOnDelete(bmh)
+	if removeAgentOnDelete {
 		log.Infof("'%s' annotation was added and converged flow is enabled", BMH_DELETE_ANNOTATION)
-		removeAgentOnDelete = true
 	}
+
 	// Register a finalizer if it's absent and should be present, remove the finalizer if it's present and should be absent
 	bmhHasFinalizer := funk.ContainsString(bmh.GetFinalizers(), BMH_FINALIZER_NAME)
 
-	// BMH is being deleted and finalizer is gone, ensure detached and paused are gone and return
+	// BMH is being deleted and our finalizer is already gone, so ensure
+	// any remaining BMAC-private bookkeeping is retired, then stop.
 	if !bmhHasFinalizer {
-		if removeAgentOnDelete {
-			removeBMHDetachedAnnotation(log, bmh)
-		}
-		removeBMHPausedAnnotation(log, bmh)
+		terminalOwnedCleanup(log, bmh, removeAgentOnDelete)
 		return reconcileComplete{stop: true}
 	}
 
 	log.Info("Handling BMH delete")
+	// Select an Agent attributable to this BMH rather than just the newest
+	// MAC match. An Agent owned by a different InfraEnv must never shield
+	// the attributed one from cleanup, nor be drained in its place.
+	if removeAgentOnDelete && hasRecordedBMHClaim(bmh) {
+		excluded := map[types.UID]struct{}{}
+		for {
+			attributedAgent, selectErr := r.findAttributableAgentExcept(ctx, log, bmh, excluded)
+			if selectErr != nil {
+				log.WithError(selectErr).Error("Failed to find an attributable Agent for BMH deletion; retrying")
+				return reconcileError{err: selectErr}
+			}
+			agent = attributedAgent
+
+			// The selection may lose attribution between the two checks, so
+			// re-validate; on rejection, exclude the candidate and try the
+			// next-newest match before dropping the claim.
+			if agent == nil {
+				break
+			}
+			attributed, attributionErr := r.agentAttributedForBMHDeletion(ctx, log, agent, bmh)
+			if attributionErr != nil {
+				return reconcileError{err: attributionErr}
+			}
+			if attributed {
+				break
+			}
+			excluded[agent.UID] = struct{}{}
+			continue
+		}
+	}
 	// agent could be nil here if it wasn't created yet, or if we deleted it, then failed to remove the finalizer for some reason
 	// if the agent is missing, just allow the BMH to be removed
 	if agent == nil {
-		if removeAgentOnDelete {
-			removeBMHDetachedAnnotation(log, bmh)
-		}
-		removeBMHPausedAnnotation(log, bmh)
+		terminalOwnedCleanup(log, bmh, removeAgentOnDelete)
 		controllerutil.RemoveFinalizer(bmh, BMH_FINALIZER_NAME)
 		return reconcileComplete{stop: true}
+	}
+
+	if removeAgentOnDelete {
+		attributed, attributionErr := r.agentAttributedForBMHDeletion(ctx, log, agent, bmh)
+		if attributionErr != nil {
+			log.WithError(attributionErr).Error("Failed to confirm the InfraEnv selection for destructive Agent work; retrying")
+			return reconcileError{err: attributionErr}
+		}
+		if !attributed {
+			log.Warn("Skipping destructive Agent work for BMH being deleted: the Agent is not attributed to the InfraEnv this host was reserved for; leaving the Agent alone")
+			terminalOwnedCleanup(log, bmh, removeAgentOnDelete)
+			controllerutil.RemoveFinalizer(bmh, BMH_FINALIZER_NAME)
+			return reconcileComplete{stop: true}
+		}
 	}
 
 	if removeAgentOnDelete {
@@ -433,7 +511,6 @@ func (r *BMACReconciler) handleBMHFinalizer(ctx context.Context, log logrus.Fiel
 				return reconcileRequeue{requeueAfter: defaultRequeueAfterOnError}
 			}
 		}
-
 		if err := r.Delete(ctx, agent); err != nil {
 			log.WithError(err).Errorf("Failed to delete agent as a part of BMH removal")
 			return reconcileError{err: err}
@@ -442,8 +519,23 @@ func (r *BMACReconciler) handleBMHFinalizer(ctx context.Context, log logrus.Fiel
 
 	log.Infof("Removing BMH finalizer %s", BMH_FINALIZER_NAME)
 
+	terminalOwnedCleanup(log, bmh, removeAgentOnDelete)
 	controllerutil.RemoveFinalizer(bmh, BMH_FINALIZER_NAME)
 	return reconcileComplete{stop: true}
+}
+
+// terminalOwnedCleanup retires everything this controller recorded on a
+// terminating host: paused (and, when deleting the agent, detached)
+// annotations and the consumer claim. The actual write happens in the
+// caller's version-checked patch; nothing else on the host is touched.
+func terminalOwnedCleanup(log logrus.FieldLogger, bmh *bmh_v1alpha1.BareMetalHost, removeAgentOnDelete bool) {
+	if removeAgentOnDelete {
+		removeBMHDetachedAnnotation(log, bmh)
+	}
+	removeBMHPausedAnnotation(log, bmh)
+	if hasRecordedBMHClaim(bmh) {
+		clearRecordedBMHClaim(bmh)
+	}
 }
 
 // This reconcile step takes care of copying data from the BMH into the Agent.
@@ -732,8 +824,8 @@ func (r *BMACReconciler) handlePauseAndDetachBMHAnnotations(ctx context.Context,
 }
 
 func (r *BMACReconciler) detachedValue(bmh *bmh_v1alpha1.BareMetalHost) (string, error) {
-	detachValue := []byte("assisted-service-controller")
-	if _, has_annotation := bmh.GetAnnotations()[BMH_DELETE_ANNOTATION]; has_annotation && r.ConvergedFlowEnabled {
+	detachValue := []byte(bmacAnnotationOwnerValue)
+	if r.shouldRemoveAgentOnDelete(bmh) {
 		arg := bmh_v1alpha1.DetachedAnnotationArguments{DeleteAction: bmh_v1alpha1.DetachedDeleteActionDelay}
 		var err error
 		detachValue, err = json.Marshal(arg)
@@ -967,8 +1059,8 @@ func reconcileUnboundAgent(log logrus.FieldLogger, bmh *bmh_v1alpha1.BareMetalHo
 // If all the checks above are true, then the reconcile won't happen
 // and the reconcileBMH function will return.
 //
-// Note that this function is also used to decide whether a BMH reconcile should be queued
-// or not. This will help queuing fewer reconciles when we know the BMH is not ready.
+// It is only consulted from reconcileBMH; the InfraEnv event mapper
+// intentionally enqueues all labelled hosts.
 //
 // The function returns 2 booleans, time.Duration and a string:
 //
@@ -1370,31 +1462,81 @@ func (r *BMACReconciler) findAgentsByClusterDeployment(ctx context.Context, clus
 // active one.
 //
 // `nil` will be returned if no agent matches
-func (r *BMACReconciler) findAgent(ctx context.Context, bmh *bmh_v1alpha1.BareMetalHost) *aiv1beta1.Agent {
-	agentList := aiv1beta1.AgentList{}
-	err := r.Client.List(ctx, &agentList, client.InNamespace(bmh.Namespace))
+func (r *BMACReconciler) findAgent(ctx context.Context, bmh *bmh_v1alpha1.BareMetalHost) (*aiv1beta1.Agent, error) {
+	agents, err := r.agentsByMAC(ctx, bmh)
 	if err != nil {
-		return nil
+		return nil, err
+	}
+	if len(agents) == 0 {
+		return nil, nil
+	}
+	return agents[0], nil
+}
+
+// agentsByMAC lists Agents whose MAC addresses match the BMH's BootMACAddress,
+// newest first.
+func (r *BMACReconciler) agentsByMAC(ctx context.Context, bmh *bmh_v1alpha1.BareMetalHost) ([]*aiv1beta1.Agent, error) {
+	agentList := aiv1beta1.AgentList{}
+	if err := r.Client.List(ctx, &agentList, client.InNamespace(bmh.Namespace)); err != nil {
+		return nil, fmt.Errorf("failed to list agents in namespace %s: %w", bmh.Namespace, err)
 	}
 
 	agents := []*aiv1beta1.Agent{}
-	for i, agent := range agentList.Items {
-		for _, agentInterface := range agent.Status.Inventory.Interfaces {
+	for i := range agentList.Items {
+		for _, agentInterface := range agentList.Items[i].Status.Inventory.Interfaces {
 			if agentInterface.MacAddress != "" && strings.EqualFold(bmh.Spec.BootMACAddress, agentInterface.MacAddress) {
 				agents = append(agents, &agentList.Items[i])
+				break
 			}
 		}
-	}
-
-	if len(agents) == 0 {
-		return nil
 	}
 
 	sort.Slice(agents, func(i, j int) bool {
 		return agents[i].ObjectMeta.CreationTimestamp.After(agents[j].ObjectMeta.CreationTimestamp.Time)
 	})
 
-	return agents[0]
+	return agents, nil
+}
+
+// findAttributableAgentExcept selects the newest MAC-matching Agent
+// attributable to the BMH's claim (newest first by CreationTimestamp), which
+// is not necessarily the newest match overall: an Agent owned by a different
+// InfraEnv must never hide the attributed one from destructive deletion work.
+// UIDs in excluded are skipped, allowing callers to re-select after a
+// candidate was rejected. When the BMH carries no recorded claim, attribution
+// is not required and the newest match is returned. A nil agent means no
+// suitable Agent exists to act on.
+func (r *BMACReconciler) findAttributableAgentExcept(ctx context.Context, log logrus.FieldLogger, bmh *bmh_v1alpha1.BareMetalHost, excluded map[types.UID]struct{}) (*aiv1beta1.Agent, error) {
+	agents, err := r.agentsByMAC(ctx, bmh)
+	if err != nil {
+		return nil, err
+	}
+	if excluded != nil {
+		filtered := agents[:0]
+		for _, agent := range agents {
+			if _, skip := excluded[agent.UID]; skip {
+				continue
+			}
+			filtered = append(filtered, agent)
+		}
+		agents = filtered
+	}
+	if !hasRecordedBMHClaim(bmh) {
+		if len(agents) == 0 {
+			return nil, nil
+		}
+		return agents[0], nil
+	}
+	for _, agent := range agents {
+		attributed, err := r.agentAttributedForBMHDeletion(ctx, log, agent, bmh)
+		if err != nil {
+			return nil, err
+		}
+		if attributed {
+			return agent, nil
+		}
+	}
+	return nil, nil
 }
 
 // Find `BareMetalHost` resources that match an agent
@@ -1418,27 +1560,31 @@ func (r *BMACReconciler) findBMHByAgent(ctx context.Context, agent *aiv1beta1.Ag
 	return nil, nil
 }
 
-// Find `BareMetalHost` resources that match an InfraEnv
-//
-// Only `BareMetalHost` resources that have a label with a
-// reference to an InfraEnv
-func (r *BMACReconciler) findBMHByInfraEnv(ctx context.Context, infraEnv *aiv1beta1.InfraEnv) ([]*bmh_v1alpha1.BareMetalHost, error) {
-	bmhList := bmh_v1alpha1.BareMetalHostList{}
-	err := r.Client.List(ctx, &bmhList, client.InNamespace(infraEnv.Namespace))
-	if err != nil {
-		return nil, err
+// mapInfraEnvToBMH enqueues every BMH in the event's namespace that carries
+// the InfraEnv's opt-in label. It deliberately does not consult the InfraEnv:
+// the event object may be stale or already gone (a delete), and the label is
+// what binds a host to an InfraEnv. ISO-readiness is not a prerequisite
+// either — the reconcile path decides what to do with an unsynchronized
+// selection. This fans out to every labelled host on every InfraEnv event
+// and each reconcile performs an uncached InfraEnv read; that cost is the
+// price of correctness on delete events, so keep the mapper simple.
+func (r *BMACReconciler) mapInfraEnvToBMH(ctx context.Context, obj client.Object) []reconcile.Request {
+	bmhList := &bmh_v1alpha1.BareMetalHostList{}
+	if err := r.Client.List(ctx, bmhList, client.InNamespace(obj.GetNamespace()), client.MatchingLabels{BMH_INFRA_ENV_LABEL: obj.GetName()}); err != nil {
+		r.Log.WithError(err).Errorf("failed to list BMHs for InfraEnv %s/%s", obj.GetNamespace(), obj.GetName())
+		return []reconcile.Request{}
 	}
 
-	bmhs := []*bmh_v1alpha1.BareMetalHost{}
-
-	for i, bmh := range bmhList.Items {
-		if val, ok := bmh.ObjectMeta.Labels[BMH_INFRA_ENV_LABEL]; ok {
-			if strings.EqualFold(val, infraEnv.Name) {
-				bmhs = append(bmhs, &bmhList.Items[i])
-			}
-		}
+	requests := make([]reconcile.Request, 0, len(bmhList.Items))
+	for _, bmh := range bmhList.Items {
+		requests = append(requests, reconcile.Request{
+			NamespacedName: types.NamespacedName{
+				Namespace: bmh.Namespace,
+				Name:      bmh.Name,
+			},
+		})
 	}
-	return bmhs, nil
+	return requests
 }
 
 func (r *BMACReconciler) ensureSpokeBMH(ctx context.Context, log logrus.FieldLogger, spokeClient client.Client, bmh *bmh_v1alpha1.BareMetalHost, machineName types.NamespacedName, agent *aiv1beta1.Agent) (*bmh_v1alpha1.BareMetalHost, error) {
@@ -1779,46 +1925,6 @@ func (r *BMACReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return reconcileRequests
 	}
 
-	mapInfraEnvToBMH := func(ctx context.Context, a client.Object) []reconcile.Request {
-		infraEnv := &aiv1beta1.InfraEnv{}
-
-		if err := r.Get(ctx, types.NamespacedName{Name: a.GetName(), Namespace: a.GetNamespace()}, infraEnv); err != nil {
-			return []reconcile.Request{}
-		}
-
-		// Don't queue any reconcile if the InfraEnv
-		// doesn't have the ISODownloadURL set yet.
-		if infraEnv.Status.ISODownloadURL == "" {
-			return []reconcile.Request{}
-		}
-
-		bmhs, err := r.findBMHByInfraEnv(ctx, infraEnv)
-		if len(bmhs) == 0 || err != nil {
-			return []reconcile.Request{}
-		}
-
-		requests := make([]reconcile.Request, len(bmhs))
-
-		for i, bmh := range bmhs {
-
-			// Don't queue if shouldReconcileBMH explicitly tells us not to do so. If the function
-			// returns a cooldown period, do not stop reconcile immediately here but let the
-			// requeue happen during the reconciliation.
-			queue, _, requeuePeriod, _ := shouldReconcileBMH(bmh, infraEnv)
-			if !queue && requeuePeriod == 0 {
-				continue
-			}
-
-			requests[i] = reconcile.Request{
-				NamespacedName: types.NamespacedName{
-					Namespace: bmh.Namespace,
-					Name:      bmh.Name,
-				}}
-		}
-
-		return requests
-	}
-
 	mapPPItoBMH := func(ctx context.Context, a client.Object) []reconcile.Request {
 		// PreprovisioningImage has the same name/namespace as its owning BMH
 		return []reconcile.Request{{
@@ -1834,7 +1940,7 @@ func (r *BMACReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		WithOptions(controller.Options{MaxConcurrentReconciles: r.Config.MaxConcurrentReconciles}).
 		For(&bmh_v1alpha1.BareMetalHost{}).
 		Watches(&aiv1beta1.Agent{}, handler.EnqueueRequestsFromMapFunc(mapAgentToBMH)).
-		Watches(&aiv1beta1.InfraEnv{}, handler.EnqueueRequestsFromMapFunc(mapInfraEnvToBMH)).
+		Watches(&aiv1beta1.InfraEnv{}, handler.EnqueueRequestsFromMapFunc(r.mapInfraEnvToBMH)).
 		Watches(&hivev1.ClusterDeployment{}, handler.EnqueueRequestsFromMapFunc(mapClusterDeploymentToBMH)).
 		Watches(&bmh_v1alpha1.PreprovisioningImage{}, handler.EnqueueRequestsFromMapFunc(mapPPItoBMH)).
 		Complete(r)
@@ -1893,17 +1999,24 @@ func (r *BMACReconciler) ensureBMHIsLabelled(ctx context.Context, log logrus.Fie
 }
 
 func removeBMHDetachedAnnotation(log logrus.FieldLogger, bmh *bmh_v1alpha1.BareMetalHost) {
-	if _, ok := bmh.GetAnnotations()[BMH_DETACHED_ANNOTATION]; ok {
-		log.Info("removing BMH detached annotation")
-		delete(bmh.Annotations, BMH_DETACHED_ANNOTATION)
+	if v, ok := bmh.GetAnnotations()[BMH_DETACHED_ANNOTATION]; ok && isBMACDetachedAnnotation(bmh.GetAnnotations()) {
+		log.Infof("removing BMH detached annotation (%q)", v)
+		delete(bmh.GetAnnotations(), BMH_DETACHED_ANNOTATION)
 	}
 }
 
 func removeBMHPausedAnnotation(log logrus.FieldLogger, bmh *bmh_v1alpha1.BareMetalHost) {
-	if _, ok := bmh.GetAnnotations()[BMH_PAUSED_ANNOTATION]; ok {
-		log.Info("removing BMH paused annotation")
-		delete(bmh.Annotations, BMH_PAUSED_ANNOTATION)
+	if v, ok := bmh.GetAnnotations()[BMH_PAUSED_ANNOTATION]; ok && isBMACPauseAnnotation(v) {
+		log.Infof("removing BMH paused annotation (%q)", v)
+		delete(bmh.GetAnnotations(), BMH_PAUSED_ANNOTATION)
 	}
+}
+
+// shouldRemoveAgentOnDelete reports whether the BMH carries the
+// remove-agent-and-node-on-delete annotation and converged flow is enabled.
+func (r *BMACReconciler) shouldRemoveAgentOnDelete(bmh *bmh_v1alpha1.BareMetalHost) bool {
+	_, has := bmh.GetAnnotations()[BMH_DELETE_ANNOTATION]
+	return has && r.ConvergedFlowEnabled
 }
 
 func configureBMHForCleaning(log logrus.FieldLogger, bmh *bmh_v1alpha1.BareMetalHost) {
@@ -1916,7 +2029,47 @@ func configureBMHForCleaning(log logrus.FieldLogger, bmh *bmh_v1alpha1.BareMetal
 	}
 }
 
+// drainTargetKey identifies the Agent instance and the ClusterDeployment
+// whose spoke API selects the node; the hostname is excluded because it can
+// change independently of drain intent. Drain progress recorded for one
+// target is never applied to another.
+func drainTargetKey(agent *aiv1beta1.Agent) string {
+	cdName := "none"
+	if agent.Spec.ClusterDeploymentName != nil {
+		cdName = agent.Spec.ClusterDeploymentName.Namespace + "/" + agent.Spec.ClusterDeploymentName.Name
+	}
+	return fmt.Sprintf("%s/%s@%s@%s", agent.Namespace, agent.Name, agent.UID, cdName)
+}
+
+// drainTargetCD extracts the ClusterDeployment component of a drain target
+// key. The drain timeout budget resets only when that component changes;
+// Agent re-registration under the same ClusterDeployment inherits the
+// recorded budget so a flapping agent cannot postpone drain timeouts forever.
+func drainTargetCD(key string) string {
+	if i := strings.LastIndex(key, "@"); i >= 0 {
+		return key[i+1:]
+	}
+	return ""
+}
+
 func (r *BMACReconciler) handleDrain(ctx context.Context, log logrus.FieldLogger, agent *aiv1beta1.Agent, bmh *bmh_v1alpha1.BareMetalHost) reconcileResult {
+	// Drain progress recorded for one Agent must not satisfy another.
+	currentDrainStatus := bmh.GetAnnotations()[BMH_NODE_DRAIN_STATUS_ANNOTATION]
+	currentDrainTarget := bmh.GetAnnotations()[BMH_NODE_DRAIN_AGENT_ANNOTATION]
+	drainTarget := drainTargetKey(agent)
+	drainRelevant := currentDrainTarget != "" && currentDrainTarget == drainTarget
+
+	// A change of target starts a fresh timeout budget, but only when the
+	// ClusterDeployment component changed: Agent re-registration under the
+	// same ClusterDeployment inherits the recorded budget so a flapping
+	// agent cannot postpone drain timeouts forever. An absent recording is
+	// left untouched: it carries no ownership of the start annotation.
+	currentDrainCD := drainTargetCD(currentDrainTarget)
+	drainCD := drainTargetCD(drainTarget)
+	if currentDrainCD != "" && currentDrainCD != drainCD {
+		delete(bmh.GetAnnotations(), BMH_NODE_DRAIN_START_ANNOTATION)
+	}
+
 	drainTimedOut, err := nodeDrainTimedout(bmh)
 	if err != nil {
 		message := fmt.Sprintf("failed to check node drain timeout: %s", err.Error())
@@ -1925,14 +2078,14 @@ func (r *BMACReconciler) handleDrain(ctx context.Context, log logrus.FieldLogger
 		return reconcileComplete{stop: true}
 	}
 
-	currentDrainStatus := bmh.GetAnnotations()[BMH_NODE_DRAIN_STATUS_ANNOTATION]
-	if currentDrainStatus == drainStatusSuccess || currentDrainStatus == drainStatusTimeout {
+	if (currentDrainStatus == drainStatusSuccess || currentDrainStatus == drainStatusTimeout) && drainRelevant {
 		return reconcileComplete{}
 	}
 
 	if drainTimedOut {
 		log.Warn("Timed out waiting to drain node, continuing with deprovisioning")
 		setAnnotation(&bmh.ObjectMeta, BMH_NODE_DRAIN_STATUS_ANNOTATION, drainStatusTimeout)
+		setAnnotation(&bmh.ObjectMeta, BMH_NODE_DRAIN_AGENT_ANNOTATION, drainTarget)
 		return reconcileComplete{}
 	}
 
@@ -1940,6 +2093,10 @@ func (r *BMACReconciler) handleDrain(ctx context.Context, log logrus.FieldLogger
 
 	if _, present := bmh.GetAnnotations()[BMH_NODE_DRAIN_START_ANNOTATION]; !present {
 		setAnnotation(&bmh.ObjectMeta, BMH_NODE_DRAIN_START_ANNOTATION, time.Now().UTC().Truncate(time.Second).Format(time.RFC3339))
+	}
+	// Pin the target so subsequent retries keep the budget and the result.
+	if bmh.GetAnnotations()[BMH_NODE_DRAIN_AGENT_ANNOTATION] != drainTarget {
+		setAnnotation(&bmh.ObjectMeta, BMH_NODE_DRAIN_AGENT_ANNOTATION, drainTarget)
 	}
 
 	requeue, err := r.drainAgentNode(ctx, log, agent)
@@ -1958,6 +2115,7 @@ func (r *BMACReconciler) handleDrain(ctx context.Context, log logrus.FieldLogger
 	}
 
 	setAnnotation(&bmh.ObjectMeta, BMH_NODE_DRAIN_STATUS_ANNOTATION, drainStatusSuccess)
+	setAnnotation(&bmh.ObjectMeta, BMH_NODE_DRAIN_AGENT_ANNOTATION, drainTarget)
 	return reconcileComplete{}
 }
 
@@ -2111,7 +2269,7 @@ func (r *BMACReconciler) addBMHStatusAndPausedAnnotations(log logrus.FieldLogger
 	}
 
 	// Add 'paused' annotation if missing
-	desiredValue = "assisted-service-controller"
+	desiredValue = bmacAnnotationOwnerValue
 	currentValue, hasAnnotation = bmh.ObjectMeta.Annotations[BMH_PAUSED_ANNOTATION]
 	if !hasAnnotation || currentValue != desiredValue {
 		bmh.ObjectMeta.Annotations[BMH_PAUSED_ANNOTATION] = desiredValue
@@ -2165,7 +2323,9 @@ func (r *BMACReconciler) reconcileBMHStaleProvisioning(ctx context.Context, log 
 		if metav1.HasAnnotation(bmh.ObjectMeta, BMH_STALE_PROVISIONING_ANNOTATION) {
 			log.Infof("Stale provisioning remediation aborted: precheck no longer satisfied, cleaning up")
 			delete(bmh.ObjectMeta.Annotations, BMH_STALE_PROVISIONING_ANNOTATION)
-			delete(bmh.ObjectMeta.Annotations, BMH_DETACHED_ANNOTATION)
+			if currentDetach, hasDetach := bmh.GetAnnotations()[BMH_DETACHED_ANNOTATION]; hasDetach && staleProvisioningDetachMatches(currentDetach) {
+				delete(bmh.ObjectMeta.Annotations, BMH_DETACHED_ANNOTATION)
+			}
 		}
 		return reconcileComplete{}
 	}
@@ -2194,9 +2354,11 @@ func (r *BMACReconciler) reconcileBMHStaleProvisioning(ctx context.Context, log 
 			return reconcileComplete{}
 		}
 
-		// Always remove the force-detach annotation — this is a no-op if it was
-		// already consumed by BMO or never present (external resolution path).
-		delete(bmh.ObjectMeta.Annotations, BMH_DETACHED_ANNOTATION)
+		// Retire the force-detach payload BMAC wrote during remediation; a
+		// payload replaced by another actor is left untouched.
+		if currentDetach, hasDetach := bmh.GetAnnotations()[BMH_DETACHED_ANNOTATION]; hasDetach && staleProvisioningDetachMatches(currentDetach) {
+			delete(bmh.ObjectMeta.Annotations, BMH_DETACHED_ANNOTATION)
+		}
 
 		// Phase 4: BMO is still processing the detach (OperationalStatus still
 		// "detached"). The detach annotation has been removed above to trigger
@@ -2254,7 +2416,7 @@ func (r *BMACReconciler) reconcileBMHStaleProvisioning(ctx context.Context, log 
 	// the resourceVersion bump from r.Status().Patch() — both would cause a spurious
 	// optimistic-lock conflict on the deferred write.
 	bmhForStatusPatch := bmh.DeepCopy()
-	statusPatch := client.MergeFrom(bmhForStatusPatch.DeepCopy())
+	statusPatch := client.MergeFromWithOptions(bmhForStatusPatch.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	bmhForStatusPatch.Status.Provisioning.State = bmh_v1alpha1.StateProvisioned
 	bmhForStatusPatch.Status.Provisioning.CustomDeploy = bmh.Spec.CustomDeploy
 

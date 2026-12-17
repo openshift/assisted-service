@@ -5,6 +5,7 @@ import (
 
 	"github.com/bombsimon/logrusr/v3"
 	"github.com/go-logr/logr"
+	"github.com/google/uuid"
 	bmh_v1alpha1 "github.com/metal3-io/baremetal-operator/apis/metal3.io/v1alpha1"
 	. "github.com/onsi/ginkgo"
 	. "github.com/onsi/gomega"
@@ -92,6 +93,7 @@ func newBMH(name string, spec *bmh_v1alpha1.BareMetalHostSpec) *bmh_v1alpha1.Bar
 		}, ObjectMeta: metav1.ObjectMeta{
 			Name:      name,
 			Namespace: testNamespace,
+			UID:       types.UID(uuid.New().String()),
 		},
 		Spec: *spec,
 	}

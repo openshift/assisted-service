@@ -394,6 +394,7 @@ func startKubeAPIControllers(
 	if Options.EnableMetal3 && Options.EnableImageService && useConvergedFlow {
 		failOnError((&controllers.PreprovisioningImageReconciler{
 			Client:           ctrlMgr.GetClient(),
+			APIReader:        ctrlMgr.GetAPIReader(),
 			Log:              log,
 			Installer:        bm,
 			CRDEventsHandler: crdEventsHandler,
