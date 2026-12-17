@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 
 	certtypes "github.com/cert-manager/cert-manager/pkg/apis/certmanager/v1"
 	bmh_v1alpha1 "github.com/metal3-io/baremetal-operator/apis/metal3.io/v1alpha1"
@@ -44,6 +45,21 @@ import (
 	apiregv1 "k8s.io/kube-aggregator/pkg/apis/apiregistration/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
+
+var uncachedReaderWarnOnce sync.Once
+
+// uncachedReader returns the uncached API reader when one is configured,
+// falling back to the cached client. Ownership decisions should prefer the
+// uncached path; the fallback logs once per process.
+func uncachedReader(c client.Client, r client.Reader) client.Reader {
+	if r == nil {
+		uncachedReaderWarnOnce.Do(func() {
+			logrus.Warn("reconciler created without an APIReader; ownership reads will use the informer cache")
+		})
+		return c
+	}
+	return r
+}
 
 const (
 	caBundleKey                      = "ca-bundle.crt"
