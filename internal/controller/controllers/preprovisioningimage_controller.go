@@ -41,11 +41,13 @@ import (
 	"github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
 	"github.com/thoas/go-funk"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/selection"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -55,7 +57,69 @@ import (
 
 type imageConditionReason string
 
+// setRebootPendingConditionStatus patches the PPI status, setting or clearing
+// the RebootPending condition. No write happens when the condition already
+// holds the requested value and message.
+func (r *PreprovisioningImageReconciler) setRebootPendingConditionStatus(ctx context.Context, log logrus.FieldLogger, image *metal3_v1alpha1.PreprovisioningImage, url string, pending bool) error {
+	current := meta.FindStatusCondition(image.Status.Conditions, string(rebootPendingCondition))
+	if pending && current != nil && current.Status == metav1.ConditionTrue && current.Message == url {
+		return nil
+	}
+	if !pending && current == nil {
+		return nil
+	}
+	return r.patchImageStatus(ctx, log, image, func(img *metal3_v1alpha1.PreprovisioningImage) {
+		setRebootPendingCondition(img, url, pending)
+	})
+}
+
+// rebootPendingCondition tracks, durably on the PreprovisioningImage, that a
+// BMH reboot is owed for the current image. The wait-for-claim path publishes
+// nothing, but the condition survives the cooldown-driven status clearing, so
+// a later claim can still trigger the reboot.
+const rebootPendingCondition metal3_v1alpha1.ImageStatusConditionType = "RebootPending"
+
+var (
+	// errBMHRebootWaitForClaim reports that the host was not reserved at write
+	// time; the reboot intent must be kept so a later claim can request it.
+	errBMHRebootWaitForClaim = errors.New("bmh is not reserved for this controller; waiting for BMAC claim")
+	// errBMHRebootIneligible reports that the host is not eligible for a
+	// reboot (e.g. claimed by another consumer); the intent can be dropped.
+	errBMHRebootIneligible = errors.New("bmh is not eligible for a reboot")
+	// errPPIReplaced reports that the PreprovisioningImage changed under this
+	// reconcile (deleted, replaced or being deleted). The InfraEnv is the only
+	// selection whose disappearance mid-reconcile is treated as temporary
+	// absence; the PPI cannot be "replaced under the same name" from this
+	// controller's point of view of pending work, so callers treat the reboot
+	// obligation for it as moot.
+	errPPIReplaced = errors.New("preprovisioning image was deleted or replaced during the reconcile")
+
+	// errInfraEnvReplaced reports that the InfraEnv was replaced under the
+	// same name while the image change was being applied; the reconcile must
+	// restart from a fresh read.
+	errInfraEnvReplaced = errors.New("infraEnv was replaced during the reconcile")
+)
+
+func hasRebootPendingCondition(image *metal3_v1alpha1.PreprovisioningImage) bool {
+	condition := meta.FindStatusCondition(image.Status.Conditions, string(rebootPendingCondition))
+	return condition != nil && condition.Status == metav1.ConditionTrue
+}
+
+func setRebootPendingCondition(image *metal3_v1alpha1.PreprovisioningImage, url string, pending bool) {
+	if pending {
+		setImageCondition(image.GetGeneration(), &image.Status,
+			rebootPendingCondition, metav1.ConditionTrue,
+			imageConditionReason("RebootPending"), url)
+		return
+	}
+	setImageCondition(image.GetGeneration(), &image.Status,
+		rebootPendingCondition, metav1.ConditionFalse,
+		imageConditionReason("RebootCompleted"), "")
+}
+
 const (
+	BMH_REBOOT_ANNOTATION             = "reboot.metal3.io"
+	BMH_REBOOT_FORCE_VALUE            = `{"force": true}`
 	archMismatchReason                = "InfraEnvArchMismatch"
 	PreprovisioningImageFinalizerName = "preprovisioningimage." + aiv1beta1.Group + "/ai-deprovision"
 )
@@ -71,6 +135,9 @@ type PreprovisioningImageControllerConfig struct {
 // PreprovisioningImage reconciles a AgentClusterInstall object
 type PreprovisioningImageReconciler struct {
 	client.Client
+	// APIReader is an uncached reader used to revalidate the BMH reservation
+	// immediately before writing to the BMH. Falls back to Client when unset.
+	APIReader               client.Reader
 	Log                     logrus.FieldLogger
 	Installer               bminventory.InstallerInternals
 	CRDEventsHandler        CRDEventsHandler
@@ -183,7 +250,12 @@ func (r *PreprovisioningImageReconciler) Reconcile(origCtx context.Context, req 
 		return ctrl.Result{Requeue: true, RequeueAfter: time.Until(imageTimePlusCooldown)}, nil
 	}
 
-	return ctrl.Result{}, r.handleImageUpdate(ctx, log, image, infraEnv)
+	err = r.handleImageUpdate(ctx, log, image, infraEnv)
+	if errors.Is(err, errInfraEnvReplaced) || errors.Is(err, errPPIReplaced) {
+		log.Info("Selection was replaced mid-reconcile; restarting reconcile")
+		return ctrl.Result{RequeueAfter: time.Second}, nil
+	}
+	return ctrl.Result{}, err
 }
 
 func clearImageStatus(image *metal3_v1alpha1.PreprovisioningImage) {
@@ -212,21 +284,70 @@ func (r *PreprovisioningImageReconciler) handleImageUpdate(ctx context.Context, 
 
 	expectedURL := getExpectedImageURL(image, infraEnv)
 	imageUpdated := image.Status.ImageUrl != "" && image.Status.ImageUrl != expectedURL
+	rebootPending := (imageUpdated || hasRebootPendingCondition(image)) && expectedURL != ""
+
+	if rebootPending {
+		eligibility, eligibilityErr := r.rebootReadiness(ctx, bmh, image, infraEnv, expectedURL)
+		if eligibilityErr != nil {
+			return eligibilityErr
+		}
+		switch eligibility {
+		case bmhRebootWaitForClaim:
+			// The host is selectable and otherwise claimable but BMAC has not
+			// reserved it yet. Record the intent durably and wait for the
+			// claim; the BMH watch wakes this controller when it happens.
+			log.Info("Waiting for the agent controller to claim the BMH before requesting the reboot")
+			return r.setRebootPendingConditionStatus(ctx, log, image, expectedURL, true)
+		case bmhRebootIneligible:
+			// Foreign or otherwise ineligible host: publish the image status
+			// but never touch the BMH. The intent is terminal here, so drop it.
+			log.Info("BMH is not eligible for a reboot; publishing image status without one")
+			if patchErr := r.patchImageStatus(ctx, log, image, func(img *metal3_v1alpha1.PreprovisioningImage) {
+				r.setImage(img, *infraEnv)
+				setRebootPendingCondition(img, "", false)
+			}); patchErr != nil {
+				return patchErr
+			}
+			log.Info("Images successfully set in PreprovisioningImage status")
+			return nil
+		}
+	}
+
 	log.Info("Setting images in PreprovisioningImage status")
-	err = r.patchImageStatus(ctx, log, image, func(img *metal3_v1alpha1.PreprovisioningImage) {
+	if err = r.patchImageStatus(ctx, log, image, func(img *metal3_v1alpha1.PreprovisioningImage) {
 		r.setImage(img, *infraEnv)
-	})
-	if err != nil {
+		if rebootPending {
+			// Record the reboot obligation in the same patch that publishes
+			// the URL; the reboot request itself may happen later.
+			setRebootPendingCondition(img, expectedURL, true)
+		}
+	}); err != nil {
 		return err
 	}
 	log.Info("Images successfully set in PreprovisioningImage status")
 
-	if imageUpdated && bmh.Status.Provisioning.State != metal3_v1alpha1.StateProvisioned {
+	if rebootPending {
 		log.Info("Setting reboot annotation on BMH")
-		if err = r.setBMHRebootAnnotation(ctx, bmh); err != nil {
-			log.WithError(err).Error("failed to set BMH reboot annotation")
-			return err
+		if err = r.setBMHRebootAnnotation(ctx, bmh, image, infraEnv, expectedURL); err != nil {
+			switch {
+			case errors.Is(err, errBMHRebootWaitForClaim):
+				// The reservation was lost between the publish and the
+				// write; keep the intent so a later claim can re-request.
+				return r.setRebootPendingConditionStatus(ctx, log, image, expectedURL, true)
+			case errors.Is(err, errBMHRebootIneligible):
+				// A foreign consumer took over; drop the intent.
+				return r.setRebootPendingConditionStatus(ctx, log, image, "", false)
+			case errors.Is(err, errInfraEnvReplaced), errors.Is(err, errPPIReplaced):
+				// The selection changed mid-reconcile; restart instead of
+				// consuming this reconcile's image decision. Reconcile maps
+				// these sentinels to an Info-level requeue.
+				return err
+			default:
+				log.WithError(err).Error("failed to set BMH reboot annotation")
+				return err
+			}
 		}
+		return r.setRebootPendingConditionStatus(ctx, log, image, "", false)
 	}
 
 	return nil
@@ -734,14 +855,230 @@ func (r *PreprovisioningImageReconciler) getBMH(ctx context.Context, image *meta
 	return bmh, nil
 }
 
-func (r *PreprovisioningImageReconciler) setBMHRebootAnnotation(ctx context.Context, bmh *metal3_v1alpha1.BareMetalHost) error {
-	patch := client.MergeFrom(bmh.DeepCopy())
-	setAnnotation(&bmh.ObjectMeta, "reboot.metal3.io", "{\"force\": true}")
-	r.Log.Infof("Setting reboot annotation on BMH %s", bmh.Name)
-	if err := r.Patch(ctx, bmh, patch); err != nil {
+type bmhRebootEligibility int
+
+const (
+	bmhRebootIneligible bmhRebootEligibility = iota
+	bmhRebootWaitForClaim
+	bmhRebootEligible
+)
+
+// classifyBMHReboot decides whether the BMH may be rebooted for a changed
+// image. live is a fresh read of the BMH; infraEnv is the environment
+// selected for the image. The BMH must be reserved for assisted service by
+// BMAC, owned by this PreprovisioningImage instance and select the same
+// InfraEnv. A terminating InfraEnv is treated as temporary absence — the
+// reboot intent is preserved rather than dropped, unless a foreign or
+// mismatching claim would be required to honor it.
+func classifyBMHReboot(live *metal3_v1alpha1.BareMetalHost, image *metal3_v1alpha1.PreprovisioningImage, infraEnv *aiv1beta1.InfraEnv) bmhRebootEligibility {
+	if live == nil || !live.DeletionTimestamp.IsZero() {
+		return bmhRebootIneligible
+	}
+	if live.Status.Provisioning.State == metal3_v1alpha1.StateProvisioned {
+		return bmhRebootIneligible
+	}
+	if infraEnv.Namespace != live.Namespace {
+		return bmhRebootIneligible
+	}
+	if live.Labels[BMH_INFRA_ENV_LABEL] != infraEnv.Name {
+		// The host no longer selects this environment (or never did).
+		return bmhRebootIneligible
+	}
+	if !infraEnv.DeletionTimestamp.IsZero() {
+		// The selected InfraEnv is terminating. Preserve the reboot intent
+		// for the pending replacement, but never reboot into a terminating
+		// environment, and never let a foreign or mismatching claim authorize
+		// one.
+		if hasRecordedBMHClaim(live) {
+			ref := live.Spec.ConsumerRef
+			if ref.Name == infraEnv.Name && ref.UID == infraEnv.UID {
+				return bmhRebootWaitForClaim
+			}
+			return bmhRebootIneligible
+		}
+		if live.Spec.ConsumerRef != nil {
+			return bmhRebootIneligible
+		}
+		return bmhRebootWaitForClaim
+	}
+	// The PreprovisioningImage must be owned by this exact host instance.
+	var ownerUID types.UID
+	for _, owner := range image.GetOwnerReferences() {
+		if owner.Kind == "BareMetalHost" {
+			ownerUID = owner.UID
+		}
+	}
+	if ownerUID == "" || ownerUID != live.UID {
+		return bmhRebootIneligible
+	}
+	if hasRecordedBMHClaim(live) {
+		if hasActiveBMHClaim(live, infraEnv) {
+			return bmhRebootEligible
+		}
+		// The recorded claim is stale (different InfraEnv or incarnation):
+		// BMAC releases it on its next BMH reconcile and re-claims, and the
+		// BMH watch wakes this controller then. Waiting preserves the image
+		// change instead of consuming it now for a reboot that can never fire.
+		return bmhRebootWaitForClaim
+	}
+	if live.Spec.ConsumerRef != nil {
+		// Foreign or unverifiable consumerRef: never reboot for its owner.
+		return bmhRebootIneligible
+	}
+	// Otherwise claimable: wait for BMAC to reserve the host.
+	return bmhRebootWaitForClaim
+}
+
+// rebootReadiness reports whether the BMH can be rebooted for the pending
+// image change right now, using a fresh uncached read when an APIReader is
+// wired. expectedURL is the image selection that was computed for this
+// reconcile; the fresh InfraEnv must still yield the same URL.
+func (r *PreprovisioningImageReconciler) rebootReadiness(ctx context.Context, bmh *metal3_v1alpha1.BareMetalHost, image *metal3_v1alpha1.PreprovisioningImage, infraEnv *aiv1beta1.InfraEnv, expectedURL string) (bmhRebootEligibility, error) {
+	reader := uncachedReader(r.Client, r.APIReader)
+	live := &metal3_v1alpha1.BareMetalHost{}
+	if err := reader.Get(ctx, types.NamespacedName{Name: bmh.Name, Namespace: bmh.Namespace}, live); err != nil {
+		if k8serrors.IsNotFound(err) {
+			return bmhRebootIneligible, nil
+		}
+		return bmhRebootIneligible, errors.Wrapf(err, "failed to re-read BMH %s/%s", bmh.Namespace, bmh.Name)
+	}
+	freshEnv, freshImage, err := r.freshSelection(ctx, reader, image, infraEnv, expectedURL)
+	if errors.Is(err, errInfraEnvReplaced) {
+		return bmhRebootIneligible, err
+	}
+	if errors.Is(err, errPPIReplaced) {
+		return bmhRebootIneligible, errPPIReplaced
+	}
+	if err != nil {
+		if k8serrors.IsNotFound(err) {
+			// The InfraEnv may be between delete and same-name recreation;
+			// the published image must keep its reboot intent.
+			return bmhRebootWaitForClaim, nil
+		}
+		return bmhRebootIneligible, errors.Wrapf(err, "failed to re-read selection for BMH %s/%s", bmh.Namespace, bmh.Name)
+	}
+	return classifyBMHReboot(live, freshImage, freshEnv), nil
+}
+
+// freshSelection re-reads the InfraEnv and the PreprovisioningImage through
+// the uncached reader. The selection must still yield the URL this reconcile
+// computed; a change discards this reconcile's image decision so the caller
+// can restart from a fresh read.
+func (r *PreprovisioningImageReconciler) freshSelection(ctx context.Context, reader client.Reader, image *metal3_v1alpha1.PreprovisioningImage, infraEnv *aiv1beta1.InfraEnv, expectedURL string) (*aiv1beta1.InfraEnv, *metal3_v1alpha1.PreprovisioningImage, error) {
+	freshEnv := &aiv1beta1.InfraEnv{}
+	key := types.NamespacedName{Name: infraEnv.Name, Namespace: infraEnv.Namespace}
+	if err := reader.Get(ctx, key, freshEnv); err != nil {
+		return nil, nil, err
+	}
+	// The selection the image was computed from must still be the same
+	// InfraEnv instance; a same-name replacement orphans this reconcile's
+	// decision, so the caller must restart from a fresh read.
+	if freshEnv.UID != infraEnv.UID {
+		return nil, nil, errInfraEnvReplaced
+	}
+	if got := getExpectedImageURL(image, freshEnv); got != expectedURL {
+		return nil, nil, errInfraEnvReplaced
+	}
+	freshImage := &metal3_v1alpha1.PreprovisioningImage{}
+	imageKey := types.NamespacedName{Name: image.Name, Namespace: image.Namespace}
+	if err := reader.Get(ctx, imageKey, freshImage); err != nil {
+		if k8serrors.IsNotFound(err) {
+			// The PPI itself is gone; the image change can never be consumed.
+			return nil, nil, errPPIReplaced
+		}
+		return nil, nil, err
+	}
+	if freshImage.UID != image.UID {
+		// The PPI was replaced under the same name (or completed deletion).
+		return nil, nil, errPPIReplaced
+	}
+	if !freshImage.DeletionTimestamp.IsZero() {
+		// The PPI is being deleted; do not write for it.
+		return nil, nil, errPPIReplaced
+	}
+	return freshEnv, freshImage, nil
+}
+
+func (r *PreprovisioningImageReconciler) setBMHRebootAnnotation(ctx context.Context, bmh *metal3_v1alpha1.BareMetalHost, image *metal3_v1alpha1.PreprovisioningImage, infraEnv *aiv1beta1.InfraEnv, expectedURL string) error {
+	key := types.NamespacedName{Name: bmh.Name, Namespace: bmh.Namespace}
+	reader := uncachedReader(r.Client, r.APIReader)
+
+	// outcome records why the retry loop stopped, so the caller can keep or
+	// drop the durable reboot intent.
+	outcome := 0
+	const (
+		outSuccess = iota
+		outWaitForClaim
+		outIneligible
+		outInfraEnvReplaced
+		outPPIReplaced
+	)
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		live := &metal3_v1alpha1.BareMetalHost{}
+		if err := reader.Get(ctx, key, live); err != nil {
+			if k8serrors.IsNotFound(err) {
+				outcome = outIneligible
+				return nil
+			}
+			return err
+		}
+		freshEnv, freshImage, err := r.freshSelection(ctx, reader, image, infraEnv, expectedURL)
+		if errors.Is(err, errInfraEnvReplaced) {
+			outcome = outInfraEnvReplaced
+			return nil
+		}
+		if errors.Is(err, errPPIReplaced) {
+			outcome = outPPIReplaced
+			return nil
+		}
+		if err != nil {
+			if k8serrors.IsNotFound(err) {
+				// The InfraEnv may be between delete and same-name recreation;
+				// the published image must keep its reboot intent.
+				outcome = outWaitForClaim
+				return nil
+			}
+			return err
+		}
+		switch classifyBMHReboot(live, freshImage, freshEnv) {
+		case bmhRebootEligible:
+		case bmhRebootWaitForClaim:
+			outcome = outWaitForClaim
+			return nil
+		default:
+			outcome = outIneligible
+			return nil
+		}
+		if live.GetAnnotations()[BMH_REBOOT_ANNOTATION] == BMH_REBOOT_FORCE_VALUE {
+			// Reboot already requested; skip the no-op write.
+			outcome = outSuccess
+			return nil
+		}
+		patch := client.MergeFromWithOptions(live.DeepCopy(), client.MergeFromWithOptimisticLock{})
+		setAnnotation(&live.ObjectMeta, BMH_REBOOT_ANNOTATION, BMH_REBOOT_FORCE_VALUE)
+		if err := r.Patch(ctx, live, patch); err != nil {
+			return err
+		}
+		r.Log.Infof("Setting reboot annotation on BMH %s", bmh.Name)
+		outcome = outSuccess
+		return nil
+	})
+	if err != nil {
 		return errors.Wrapf(err, "failed to add reboot annotation to BMH %s/%s", bmh.Namespace, bmh.Name)
 	}
-
+	switch outcome {
+	case outSuccess:
+		return nil
+	case outWaitForClaim:
+		return errBMHRebootWaitForClaim
+	case outIneligible:
+		r.Log.Info("Skipping BMH reboot: the BMH reservation or ownership no longer holds")
+		return errBMHRebootIneligible
+	case outInfraEnvReplaced:
+		return errInfraEnvReplaced
+	case outPPIReplaced:
+		return errPPIReplaced
+	}
 	return nil
 }
 

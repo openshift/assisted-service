@@ -226,6 +226,61 @@ The log of the service will show the following message indicating that the speci
 level=error msg="failed to set installation disk path </dev/not-found-by-hints> host <29d87175-[...]-eb1efd15fdc0> infra env <d46b1dcd-[...]-2412cd69a0b4>" func="github.com/openshift/assisted-service/internal/bminventory.(*bareMetalInventory).updateHostDisksSelectionConfig" file="/go/src/github.com/openshift/origin/internal/bminventory/inventory.go:5229" error="Requested installation disk is not part of the host's valid disks"
 ```
 
+BareMetalHost reservation and consumerRef
+===
+
+The `infraenvs.agent-install.openshift.io` label is a **selection**: it tells assisted-service that this host belongs to the named InfraEnv. It is not a claim.
+
+While assisted-service manages a `BareMetalHost`, it records a reservation in `spec.consumerRef`:
+
+```yaml
+spec:
+  consumerRef:
+    apiVersion: agent-install.openshift.io/v1beta1
+    kind: InfraEnv
+    namespace: assisted-installer
+    name: myinfraenv
+    uid: 2eb0a4db-0a01-4a0b-9a4f-9c2f5c4d3a01
+```
+
+This is the Metal3 "in use" convention: the baremetal-operator treats a non-nil `consumerRef` as "the host is in use". BMAC sets the reference before making any modifications, keeps it for as long as it manages the host, and clears it when it stops managing the host.
+
+BMAC additionally records a private annotation, `bmac.agent-install.openshift.io/consumer-claim`, in the format `<namespace>/<name>@<uid>`. Together with `spec.consumerRef` it is how BMAC recognizes its own reservations (for cleanup after a label change or an InfraEnv restore) versus foreign ones. This receipt is a correctness and bookkeeping device, not a security boundary: anyone who can update the BareMetalHost spec and annotations could forge or delete it. The real trust boundary is RBAC on BareMetalHost writes.
+
+Reservation rules BMAC follows:
+
+- The reference is a compare-and-swap reservation. BMAC never overwrites or clears a `consumerRef` it does not own, and never clears someone else's reservation in order to proceed.
+- If the BMH carries a `consumerRef` written by another consumer (a `Machine`, an `InfraEnv` without BMAC's receipt annotation, a foreign controller), BMAC leaves the host's consumer-facing state alone: no provisioning, no Agent work, no spoke Machine creation, and no node drain on deletion. BMAC still retires its private bookkeeping (the receipt annotation, its finalizer and BMAC-written pause markers (`baremetalhost.metal3.io/paused` with value `assisted-service-controller`)). Normal `paused` semantics — BMO will not touch a paused host — apply only until that cleanup runs. BMAC never unpauses a pause it didn't write.
+- Release happens when management ends: the label is removed, the InfraEnv is deleted or terminating, or the InfraEnv is restored under the same name with a new UID. Releasing removes the reservation, the receipt annotation, BMAC's finalizer and BMAC's own pause annotation (`baremetalhost.metal3.io/paused` with the value `assisted-service-controller`) — the image, power state, cleaning mode, foreign annotations and other finalizers are left untouched. If BMAC itself wrote a stale-provisioning remediation marker and a force-detach payload (`{"force":true}`) as part of an aborted remediation, the release also retires those two annotations; any detach payload differing from the one BMAC writes — or written by another controller — is left in place. A reservation pointing at a replaced InfraEnv incarnation is released and re-acquired automatically; no manual intervention is needed in that case.
+- Pausing, detaching, unbinding or provisioning is **not** a release: the reservation stays for as long as BMAC may still need to act on the host (including deletion).
+- On deletion, the reservation is kept until the deletion finalization completes, then cleared together with BMAC's finalizer in the same write. If the InfraEnv was deleted before the BMH and the host carries no live selection and no recorded claim (e.g. a host from a version that used only the label, or a restored-then-deleted environment whose agents are already gone), BMAC retires only its private bookkeeping and removes its finalizer — it does not drain or delete an Agent it cannot attribute (a foreign Agent or one bound to a different InfraEnv must never be deprovisioned or deleted).
+
+**BMO detached vs BMAC relinquished.** The BMO `baremetalhost.metal3.io/detached` annotation means the host is forcibly detached from Ironic — it does not express who manages the host. A BMAC-cleared `consumerRef` means assisted-service no longer manages the host. The two are independent: a host can have its reservation released by BMAC while BMO still considers it detached.
+
+You can verify a reservation with read-only commands:
+
+```
+$ oc get bmh "$BMH" -n "$NS" -o jsonpath='{.spec.consumerRef}'
+$ oc get infraenv "$ENV" -n "$NS" -o jsonpath='{.metadata.uid}'
+$ oc get bmh "$BMH" -n "$NS" -o jsonpath='{.metadata.annotations.bmac\.agent-install\.openshift\.io/consumer-claim}'
+```
+
+A present `consumerRef` is always printed by the first command (even a foreign `Machine` reference, which may carry no UID of its own); empty output means no reference at all, hence no reservation. A reservation made by assisted-service always has an API version, a kind of `InfraEnv`, a non-empty `uid` matching the InfraEnv instance it was claimed for, and a receipt annotation of `<namespace>/<name>@<uid>`. The referenced InfraEnv may have since been replaced under the same name (same name, new UID); when that happens the reservation is stale and is released automatically on the next reconcile — see the "stale" case in Troubleshooting below. If the BMH shows a `consumerRef` without BMAC's receipt annotation, assisted-service will not manage or modify the host — leave the reference alone.
+
+Handing a host to another consumer:
+
+1. If the host is in use by another consumer — `spec.consumerRef` is set and does not belong to assisted-service — the current consumer must release the reservation through its own workflow first. Removing the opt-in label does not clear a foreign `consumerRef`, and BMAC will not either.
+2. To release the host **from assisted-service** specifically: remove the opt-in label, then wait until `spec.consumerRef` is cleared (BMAC reconciles the BMH and releases the reservation).
+3. If assisted-service paused or detached the host (`PauseProvisionedBMHs` / converged flow), the release already retires the BMAC-written `baremetalhost.metal3.io/paused` annotation. BMAC-written `baremetalhost.metal3.io/status`, a PAUSE value written by another controller, and any `baremetalhost.metal3.io/detached` annotation are left in place: the detach payload is a generic BMO-defined value that is not exclusive to assisted-service, so retiring it risks changing deletion behavior for a different owner of the host — remove it manually if the new consumer wants BMO to manage it. The release retires at most one exception: an assisted-service-written stale-provisioning marker and force-detach payload (`{"force":true}`) from an aborted remediation. Any detach payload differing from the one BMAC writes — or written by another controller — is left in place. The new consumer cannot act on a paused host.
+4. Then attach the host to the new consumer.
+
+Do **not** erase a foreign `consumerRef` yourself to make assisted-service adopt a host that is already in use — BMAC refuses to manage a host it cannot reserve.
+
+Rollout and upgrades:
+
+- Existing BMHs with no `consumerRef` that are eligible are reserved lazily on the next reconcile, without resetting hardware.
+- When uninstalling or downgrading assisted-service, remove the opt-in label first and wait for the reservation to clear **while the claim-aware controller is still running**. Older assisted-service versions do not understand `consumerRef` and will not release reservations created by newer ones.
+
 Installation flow
 ===
 
@@ -323,6 +378,42 @@ Try checking the BMH custom deploy method is set to `start_assisted_install`
 ```
 $ oc get bmh -n  {BMH_NAMESPACE} {BMH_NAME} -ojsonpath={'.spec.customDeploy}' | jq
 ```
+
+---
+- The BMH is not managed by assisted-service (no ISO URL set, nothing else happens)
+
+Check `spec.consumerRef` on the BMH:
+
+```
+$ oc get bmh "$BMH" -n "$NS" -o jsonpath='{.spec.consumerRef}'
+$ oc get infraenv "$ENV" -n "$NS" -o jsonpath='{.metadata.uid}'
+```
+
+If assisted-service manages the host, the UID in `spec.consumerRef` matches the live InfraEnv's UID. If the reference is nil and the host carries the opt-in label, check the InfraEnv still exists and is not terminating — BMAC does not act on a missing or terminating selection. A replaced InfraEnv (same name, new UID) is acted on normally when the host was never reserved; replacement only matters when a recorded reservation points at the old incarnation — that is the stale case handled below.
+
+A BMAC claim is recorded as `spec.consumerRef` together with a private receipt annotation (`bmac.agent-install.openshift.io/consumer-claim`). The complete claim shape that makes a reservation **BMAC's own** is:
+
+1. `apiVersion` is `agent-install.openshift.io/v1beta1`.
+2. `kind` is `InfraEnv`.
+3. `namespace` equals the BMH's namespace.
+4. `name` and `uid` are both non-empty.
+5. `fieldPath` and `resourceVersion` are both empty.
+6. The receipt annotation exists and its value exactly equals `<namespace>/<name>@<uid>`.
+
+If any of these checks fail, the reservation is **foreign**: BMAC will never clear it. It can be released only through a handoff — the owning consumer must release it through its own workflow.
+
+If all of these checks pass, the reservation is **BMAC's own**. Two outcomes are possible:
+
+- The label selects the same **live** InfraEnv instance that the reservation names: BMAC keeps the claim and continues to manage the host.
+- The label selects a **different** InfraEnv, the referenced InfraEnv is gone, terminating, or has been replaced (same name, new UID): the reservation is **stale**. BMAC releases it automatically on its next reconcile, and re-adopts the host for the current selection if it is valid.
+
+The PreprovisioningImage carries a `RebootPending` condition when the image changed but the BMH is not (yet) reserved for assisted-service: the `reboot.metal3.io` annotation is only written for a verifiable assisted-service reservation. `Status: True` (reason `RebootPending`, message carries the image URL to be applied) means the reconciliation is waiting for BMAC to reserve the host (or the reboot request is in flight); `Status: False` (reason `RebootCompleted`) means the reboot intent reached a terminal state — the annotation has been written (reboot imminent or done), or the host was found ineligible to reboot (e.g. claimed by another consumer, mismatched owner, provisioned, a missing or deleting host, an InfraEnv/BMH namespace mismatch, or relabelled) and the pending intent was dropped; in the latter case no reboot will be requested for this image. Until the reservation is established there is nothing to do — the agent controller claims the host on its own reconcile, and the PreprovisioningImage controller (which watches BareMetalHosts) then requests the reboot automatically.
+
+The host carries a user-visible `drain-agent` annotation (`bmac.agent-install.openshift.io/drain-agent`) recording which Agent instance (`<agent-namespace>/<agent-name>@<agent-UID>@<cd-namespace>/<cd-name>`; a drain only runs for Agents bound to a ClusterDeployment, so the annotation always carries a `<cd-namespace>/<cd-name>` suffix) the node drain is bound to; it is written at the start of a drain and pinned on the success/timeout branches. A change of the ClusterDeployment the drain is bound to starts a fresh drain-timeout budget; an Agent re-registration under the same ClusterDeployment inherits the recorded budget. Check the annotation when diagnosing "BMH stuck in Terminating during deprovisioning".
+
+Compare the full receipt annotation value against the consumerRef — not just that it exists — and check the selection label before expecting an automatic release.
+
+If the reference points at another consumer entirely (a `Machine`, an InfraEnv without a matching receipt, another controller), assisted-service deliberately leaves the host untouched: no image sync, no Agent work, and no deprovisioning on deletion. Such a host must be handed off before assisted-service will adopt it: the owning consumer must release `spec.consumerRef` through its own workflow while the opt-in label stays on the host; removing the opt-in label alone cannot cause adoption, and BMAC refuses to manage a host it cannot reserve. Never erase a foreign `consumerRef` to force adoption.
 
 ---
 - Node boots, but nothing else seems to be happening
