@@ -233,7 +233,7 @@ metadata:
       ]
     capabilities: Basic Install
     categories: OpenShift Optional
-    containerImage: quay.io/edge-infrastructure/assisted-service:ocm-5.1
+    containerImage: quay.io/edge-infrastructure/assisted-service:backplane-5.1
     createdAt: ""
     description: The Infrastructure Operator for Red Hat OpenShift is responsible
       for managing the deployment of the Assisted Service.
@@ -806,19 +806,19 @@ spec:
                 - /assisted-service-operator
                 env:
                 - name: SERVICE_IMAGE
-                  value: quay.io/edge-infrastructure/assisted-service:ocm-5.1
+                  value: quay.io/edge-infrastructure/assisted-service:backplane-5.1
                 - name: IMAGE_SERVICE_IMAGE
-                  value: quay.io/edge-infrastructure/assisted-image-service:ocm-5.1
+                  value: quay.io/edge-infrastructure/assisted-image-service:backplane-5.1
                 - name: DATABASE_IMAGE
                   value: quay.io/sclorg/postgresql-16-c9s:latest
                 - name: DATABASE_IMAGE_VERSION
                   value: "16"
                 - name: AGENT_IMAGE
-                  value: quay.io/edge-infrastructure/assisted-installer-agent:ocm-5.1
+                  value: quay.io/edge-infrastructure/assisted-installer-agent:backplane-5.1
                 - name: CONTROLLER_IMAGE
-                  value: quay.io/edge-infrastructure/assisted-installer-controller:ocm-5.1
+                  value: quay.io/edge-infrastructure/assisted-installer-controller:backplane-5.1
                 - name: INSTALLER_IMAGE
-                  value: quay.io/edge-infrastructure/assisted-installer:ocm-5.1
+                  value: quay.io/edge-infrastructure/assisted-installer:backplane-5.1
                 - name: OS_IMAGES
                   value: '[{"openshift_version":"4.22","cpu_architecture":"x86_64","url":"https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/4.22/4.22.24/rhcos-4.22.24-x86_64-live-iso.x86_64.iso","version":"9.8.20261108-0"},{"openshift_version":"4.22","cpu_architecture":"arm64","url":"https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/4.22/4.22.24/rhcos-4.22.24-aarch64-live-iso.aarch64.iso","version":"9.8.20261108-0"},{"openshift_version":"4.22","cpu_architecture":"ppc64le","url":"https://mirror.openshift.com/pub/openshift-v4/ppc64le/dependencies/rhcos/4.22/4.22.24/rhcos-4.22.24-ppc64le-live-iso.ppc64le.iso","version":"9.8.20261108-0"},{"openshift_version":"4.22","cpu_architecture":"s390x","url":"https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/4.22/4.22.24/rhcos-4.22.24-s390x-live-iso.s390x.iso","version":"9.8.20261108-0"},{"openshift_version":"4.23","cpu_architecture":"x86_64","url":"https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/pre-release/4.23.0-rc.0/rhcos-4.23.0-rc.0-x86_64-live-iso.x86_64.iso","version":"9.8.20261108-0"},{"openshift_version":"4.23","cpu_architecture":"arm64","url":"https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/pre-release/4.23.0-rc.0/rhcos-4.23.0-rc.0-aarch64-live-iso.aarch64.iso","version":"9.8.20261108-0"},{"openshift_version":"4.23","cpu_architecture":"ppc64le","url":"https://mirror.openshift.com/pub/openshift-v4/ppc64le/dependencies/rhcos/pre-release/4.23.0-rc.0/rhcos-4.23.0-rc.0-ppc64le-live-iso.ppc64le.iso","version":"9.8.20261108-0"},{"openshift_version":"4.23","cpu_architecture":"s390x","url":"https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/pre-release/4.23.0-rc.0/rhcos-4.23.0-rc.0-s390x-live-iso.s390x.iso","version":"9.8.20261108-0"},{"openshift_version":"5.0","cpu_architecture":"x86_64","url":"https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/5.0/5.0.3/rhcos-5.0.3-x86_64-live-iso.x86_64.iso","version":"9.8.20261108-0","os_stream":"rhel-9"},{"openshift_version":"5.0","cpu_architecture":"arm64","url":"https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/5.0/5.0.3/rhcos-5.0.3-aarch64-live-iso.aarch64.iso","version":"9.8.20261108-0","os_stream":"rhel-9"},{"openshift_version":"5.0","cpu_architecture":"ppc64le","url":"https://mirror.openshift.com/pub/openshift-v4/ppc64le/dependencies/rhcos/5.0/5.0.3/rhcos-5.0.3-ppc64le-live-iso.ppc64le.iso","version":"9.8.20261108-0","os_stream":"rhel-9"},{"openshift_version":"5.0","cpu_architecture":"s390x","url":"https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/5.0/5.0.3/rhcos-5.0.3-s390x-live-iso.s390x.iso","version":"9.8.20261108-0","os_stream":"rhel-9"},{"openshift_version":"5.0","cpu_architecture":"x86_64","url":"https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/5.0-el10/5.0.3/rhcos-5.0.3-x86_64-live-iso.x86_64.iso","version":"10.2.20261108-0","os_stream":"rhel-10","default_os_stream":true},{"openshift_version":"5.0","cpu_architecture":"arm64","url":"https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/5.0-el10/5.0.3/rhcos-5.0.3-aarch64-live-iso.aarch64.iso","version":"10.2.20261108-0","os_stream":"rhel-10","default_os_stream":true},{"openshift_version":"5.0","cpu_architecture":"ppc64le","url":"https://mirror.openshift.com/pub/openshift-v4/ppc64le/dependencies/rhcos/5.0-el10/5.0.3/rhcos-5.0.3-ppc64le-live-iso.ppc64le.iso","version":"10.2.20261108-0","os_stream":"rhel-10","default_os_stream":true},{"openshift_version":"5.0","cpu_architecture":"s390x","url":"https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/5.0-el10/5.0.3/rhcos-5.0.3-s390x-live-iso.s390x.iso","version":"10.2.20261108-0","os_stream":"rhel-10","default_os_stream":true},{"openshift_version":"5.1","cpu_architecture":"x86_64","url":"https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/pre-release/5.1.0-rc.0/rhcos-5.1.0-rc.0-x86_64-live-iso.x86_64.iso","version":"9.8.20261108-0","os_stream":"rhel-9"},{"openshift_version":"5.1","cpu_architecture":"arm64","url":"https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/pre-release/5.1.0-rc.0/rhcos-5.1.0-rc.0-aarch64-live-iso.aarch64.iso","version":"9.8.20261108-0","os_stream":"rhel-9"},{"openshift_version":"5.1","cpu_architecture":"ppc64le","url":"https://mirror.openshift.com/pub/openshift-v4/ppc64le/dependencies/rhcos/pre-release/5.1.0-ec.3/rhcos-5.1.0-ec.3-ppc64le-live-iso.ppc64le.iso","version":"9.8.20261108-0","os_stream":"rhel-9"},{"openshift_version":"5.1","cpu_architecture":"s390x","url":"https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/pre-release/5.1.0-rc.0/rhcos-5.1.0-rc.0-s390x-live-iso.s390x.iso","version":"9.8.20261108-0","os_stream":"rhel-9"},{"openshift_version":"5.1","cpu_architecture":"x86_64","url":"https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/pre-release/5.1.0-rc.0-el10/rhcos-5.1.0-rc.0-x86_64-live-iso.x86_64.iso","version":"10.2.20261108-0","os_stream":"rhel-10","default_os_stream":true},{"openshift_version":"5.1","cpu_architecture":"arm64","url":"https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/pre-release/5.1.0-rc.0-el10/rhcos-5.1.0-rc.0-aarch64-live-iso.aarch64.iso","version":"10.2.20261108-0","os_stream":"rhel-10","default_os_stream":true},{"openshift_version":"5.1","cpu_architecture":"ppc64le","url":"https://mirror.openshift.com/pub/openshift-v4/ppc64le/dependencies/rhcos/pre-release/5.1.0-ec.3-el10/rhcos-5.1.0-ec.3-ppc64le-live-iso.ppc64le.iso","version":"10.2.20261108-0","os_stream":"rhel-10","default_os_stream":true},{"openshift_version":"5.1","cpu_architecture":"s390x","url":"https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/pre-release/5.1.0-rc.0-el10/rhcos-5.1.0-rc.0-s390x-live-iso.s390x.iso","version":"10.2.20261108-0","os_stream":"rhel-10","default_os_stream":true}]'
                 - name: SERVICE_ACCOUNT_NAME
@@ -833,7 +833,7 @@ spec:
                   valueFrom:
                     fieldRef:
                       fieldPath: metadata.name
-                image: quay.io/edge-infrastructure/assisted-service:ocm-5.1
+                image: quay.io/edge-infrastructure/assisted-service:backplane-5.1
                 livenessProbe:
                   httpGet:
                     path: /healthz
@@ -947,16 +947,16 @@ spec:
   provider:
     name: Red Hat
   relatedImages:
-  - image: quay.io/edge-infrastructure/assisted-service:ocm-5.1
+  - image: quay.io/edge-infrastructure/assisted-service:backplane-5.1
     name: controller
-  - image: quay.io/edge-infrastructure/assisted-image-service:ocm-5.1
+  - image: quay.io/edge-infrastructure/assisted-image-service:backplane-5.1
     name: image-service
   - image: quay.io/sclorg/postgresql-16-c9s:latest
     name: postgresql
-  - image: quay.io/edge-infrastructure/assisted-installer:ocm-5.1
+  - image: quay.io/edge-infrastructure/assisted-installer:backplane-5.1
     name: installer
-  - image: quay.io/edge-infrastructure/assisted-installer-agent:ocm-5.1
+  - image: quay.io/edge-infrastructure/assisted-installer-agent:backplane-5.1
     name: agent
-  - image: quay.io/edge-infrastructure/assisted-installer-controller:ocm-5.1
+  - image: quay.io/edge-infrastructure/assisted-installer-controller:backplane-5.1
     name: reporter
   version: 99.0.0-unreleased
