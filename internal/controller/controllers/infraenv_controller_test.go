@@ -56,6 +56,7 @@ func newInfraEnvImage(name, namespace string, spec aiv1beta1.InfraEnvSpec) *aiv1
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      name,
 			Namespace: namespace,
+			UID:       types.UID(uuid.New().String()),
 		},
 		Spec: spec,
 	}
