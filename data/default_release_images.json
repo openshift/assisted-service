@@ -212,8 +212,8 @@
         "cpu_architectures": [
             "x86_64"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:4.19.58-x86_64",
-        "version": "4.19.58"
+        "url": "quay.io/openshift-release-dev/ocp-release:4.19.60-x86_64",
+        "version": "4.19.60"
     },
     {
         "openshift_version": "4.19",
@@ -221,8 +221,8 @@
         "cpu_architectures": [
             "arm64"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:4.19.58-aarch64",
-        "version": "4.19.58"
+        "url": "quay.io/openshift-release-dev/ocp-release:4.19.60-aarch64",
+        "version": "4.19.60"
     },
     {
         "openshift_version": "4.19-multi",
@@ -233,8 +233,8 @@
             "ppc64le",
             "s390x"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:4.19.58-multi",
-        "version": "4.19.58-multi"
+        "url": "quay.io/openshift-release-dev/ocp-release:4.19.60-multi",
+        "version": "4.19.60-multi"
     },
     {
         "openshift_version": "4.20",
@@ -242,8 +242,8 @@
         "cpu_architectures": [
             "x86_64"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:4.20.49-x86_64",
-        "version": "4.20.49"
+        "url": "quay.io/openshift-release-dev/ocp-release:4.20.51-x86_64",
+        "version": "4.20.51"
     },
     {
         "openshift_version": "4.20",
@@ -251,8 +251,8 @@
         "cpu_architectures": [
             "arm64"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:4.20.49-aarch64",
-        "version": "4.20.49"
+        "url": "quay.io/openshift-release-dev/ocp-release:4.20.51-aarch64",
+        "version": "4.20.51"
     },
     {
         "openshift_version": "4.20-multi",
@@ -263,8 +263,8 @@
             "ppc64le",
             "s390x"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:4.20.49-multi",
-        "version": "4.20.49-multi"
+        "url": "quay.io/openshift-release-dev/ocp-release:4.20.51-multi",
+        "version": "4.20.51-multi"
     },
     {
         "openshift_version": "4.21",
@@ -272,8 +272,8 @@
         "cpu_architectures": [
             "x86_64"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:4.21.45-x86_64",
-        "version": "4.21.45"
+        "url": "quay.io/openshift-release-dev/ocp-release:4.21.47-x86_64",
+        "version": "4.21.47"
     },
     {
         "openshift_version": "4.21",
@@ -281,8 +281,8 @@
         "cpu_architectures": [
             "arm64"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:4.21.45-aarch64",
-        "version": "4.21.45"
+        "url": "quay.io/openshift-release-dev/ocp-release:4.21.47-aarch64",
+        "version": "4.21.47"
     },
     {
         "openshift_version": "4.21-multi",
@@ -293,8 +293,8 @@
             "ppc64le",
             "s390x"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:4.21.45-multi",
-        "version": "4.21.45-multi"
+        "url": "quay.io/openshift-release-dev/ocp-release:4.21.47-multi",
+        "version": "4.21.47-multi"
     },
     {
         "openshift_version": "4.22",
@@ -302,8 +302,8 @@
         "cpu_architectures": [
             "x86_64"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:4.22.25-x86_64",
-        "version": "4.22.25"
+        "url": "quay.io/openshift-release-dev/ocp-release:4.22.27-x86_64",
+        "version": "4.22.27"
     },
     {
         "openshift_version": "4.22",
@@ -311,8 +311,8 @@
         "cpu_architectures": [
             "arm64"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:4.22.25-aarch64",
-        "version": "4.22.25"
+        "url": "quay.io/openshift-release-dev/ocp-release:4.22.27-aarch64",
+        "version": "4.22.27"
     },
     {
         "openshift_version": "4.22-multi",
@@ -323,8 +323,8 @@
             "ppc64le",
             "s390x"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:4.22.25-multi",
-        "version": "4.22.25-multi"
+        "url": "quay.io/openshift-release-dev/ocp-release:4.22.27-multi",
+        "version": "4.22.27-multi"
     },
     {
         "openshift_version": "4.23",
@@ -332,9 +332,9 @@
         "cpu_architectures": [
             "x86_64"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:4.23.0-rc.0-x86_64",
+        "url": "quay.io/openshift-release-dev/ocp-release:4.23.0-rc.1-x86_64",
         "support_level": "beta",
-        "version": "4.23.0-rc.0"
+        "version": "4.23.0-rc.1"
     },
     {
         "openshift_version": "4.23",
@@ -342,9 +342,9 @@
         "cpu_architectures": [
             "arm64"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:4.23.0-rc.0-aarch64",
+        "url": "quay.io/openshift-release-dev/ocp-release:4.23.0-rc.1-aarch64",
         "support_level": "beta",
-        "version": "4.23.0-rc.0"
+        "version": "4.23.0-rc.1"
     },
     {
         "openshift_version": "4.23-multi",
@@ -355,9 +355,9 @@
             "ppc64le",
             "s390x"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:4.23.0-rc.0-multi",
+        "url": "quay.io/openshift-release-dev/ocp-release:4.23.0-rc.1-multi",
         "support_level": "beta",
-        "version": "4.23.0-rc.0-multi"
+        "version": "4.23.0-rc.1-multi"
     },
     {
         "openshift_version": "5.0",
@@ -365,8 +365,8 @@
         "cpu_architectures": [
             "x86_64"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:5.0.4-x86_64",
-        "version": "5.0.4",
+        "url": "quay.io/openshift-release-dev/ocp-release:5.0.6-x86_64",
+        "version": "5.0.6",
         "default": true
     },
     {
@@ -375,8 +375,8 @@
         "cpu_architectures": [
             "arm64"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:5.0.4-aarch64",
-        "version": "5.0.4"
+        "url": "quay.io/openshift-release-dev/ocp-release:5.0.6-aarch64",
+        "version": "5.0.6"
     },
     {
         "openshift_version": "5.0-multi",
@@ -387,8 +387,8 @@
             "ppc64le",
             "s390x"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:5.0.4-multi",
-        "version": "5.0.4-multi"
+        "url": "quay.io/openshift-release-dev/ocp-release:5.0.6-multi",
+        "version": "5.0.6-multi"
     },
     {
         "openshift_version": "5.1",
@@ -396,9 +396,9 @@
         "cpu_architectures": [
             "x86_64"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:5.1.0-rc.0-x86_64",
+        "url": "quay.io/openshift-release-dev/ocp-release:5.1.0-rc.1-x86_64",
         "support_level": "beta",
-        "version": "5.1.0-rc.0"
+        "version": "5.1.0-rc.1"
     },
     {
         "openshift_version": "5.1",
@@ -406,9 +406,9 @@
         "cpu_architectures": [
             "arm64"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:5.1.0-rc.0-aarch64",
+        "url": "quay.io/openshift-release-dev/ocp-release:5.1.0-rc.1-aarch64",
         "support_level": "beta",
-        "version": "5.1.0-rc.0"
+        "version": "5.1.0-rc.1"
     },
     {
         "openshift_version": "5.1-multi",
@@ -419,8 +419,8 @@
             "ppc64le",
             "s390x"
         ],
-        "url": "quay.io/openshift-release-dev/ocp-release:5.1.0-rc.0-multi",
+        "url": "quay.io/openshift-release-dev/ocp-release:5.1.0-rc.1-multi",
         "support_level": "beta",
-        "version": "5.1.0-rc.0-multi"
+        "version": "5.1.0-rc.1-multi"
     }
 ]
