@@ -102,13 +102,13 @@ arches:
     name: glibc-devel
     evr: 2.34-283.el9_8
     sourcerpm: glibc-2.34-283.el9_8.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/k/kernel-headers-5.14.0-741.35.1.el9_9.aarch64.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/k/kernel-headers-5.14.0-741.37.1.el9_9.aarch64.rpm
     repoid: rhel-9-for-aarch64-appstream-rpms
-    size: 2808493
-    checksum: sha256:6413a328795a0b62a88f9b9740d28b0020fd6fbc93472f803d9506f2c6725491
+    size: 2824505
+    checksum: sha256:bef4f3f4104b7ec1e1c58d25ddf2e1be226574fdc023f43a9938783659cd1c3f
     name: kernel-headers
-    evr: 5.14.0-741.35.1.el9_9
-    sourcerpm: kernel-5.14.0-741.35.1.el9_9.src.rpm
+    evr: 5.14.0-741.37.1.el9_9
+    sourcerpm: kernel-5.14.0-741.37.1.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/l/libasan-11.5.0-17.el9_9.aarch64.rpm
     repoid: rhel-9-for-aarch64-appstream-rpms
     size: 411765
@@ -1233,13 +1233,13 @@ arches:
     name: glibc-devel
     evr: 2.34-283.el9_8
     sourcerpm: glibc-2.34-283.el9_8.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/k/kernel-headers-5.14.0-741.35.1.el9_9.ppc64le.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/k/kernel-headers-5.14.0-741.37.1.el9_9.ppc64le.rpm
     repoid: rhel-9-for-ppc64le-appstream-rpms
-    size: 2832317
-    checksum: sha256:6e2cc1e8cbff6e31f659972785c0b6591f8970a1544ce0537bde9abb5d9c267b
+    size: 2848377
+    checksum: sha256:36644fecee3b2c1ec28d315ce79cfc66717377393a4a5214ba7e71ce09b7d4d1
     name: kernel-headers
-    evr: 5.14.0-741.35.1.el9_9
-    sourcerpm: kernel-5.14.0-741.35.1.el9_9.src.rpm
+    evr: 5.14.0-741.37.1.el9_9
+    sourcerpm: kernel-5.14.0-741.37.1.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/l/libasan-11.5.0-17.el9_9.ppc64le.rpm
     repoid: rhel-9-for-ppc64le-appstream-rpms
     size: 443877
@@ -2378,13 +2378,13 @@ arches:
     name: glibc-headers
     evr: 2.34-283.el9_8
     sourcerpm: glibc-2.34-283.el9_8.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/k/kernel-headers-5.14.0-741.35.1.el9_9.s390x.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/k/kernel-headers-5.14.0-741.37.1.el9_9.s390x.rpm
     repoid: rhel-9-for-s390x-appstream-rpms
-    size: 2838493
-    checksum: sha256:6fd39a581195c99134a0cbe807098d299159311fd76e083a8a097e2b19962e66
+    size: 2854521
+    checksum: sha256:172c5ccbcb410eb25a5210bacd7c08dd4734bb66d3c53b40e4ecd89cc3306ced
     name: kernel-headers
-    evr: 5.14.0-741.35.1.el9_9
-    sourcerpm: kernel-5.14.0-741.35.1.el9_9.src.rpm
+    evr: 5.14.0-741.37.1.el9_9
+    sourcerpm: kernel-5.14.0-741.37.1.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/l/libasan-11.5.0-17.el9_9.s390x.rpm
     repoid: rhel-9-for-s390x-appstream-rpms
     size: 413986
@@ -3516,13 +3516,13 @@ arches:
     name: glibc-headers
     evr: 2.34-283.el9_8
     sourcerpm: glibc-2.34-283.el9_8.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/k/kernel-headers-5.14.0-741.35.1.el9_9.x86_64.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/k/kernel-headers-5.14.0-741.37.1.el9_9.x86_64.rpm
     repoid: rhel-9-for-x86_64-appstream-rpms
-    size: 2847785
-    checksum: sha256:91f842c4e22b497c0cde433fb5057c07d369370df68a3c4d180abc082612a78c
+    size: 2863789
+    checksum: sha256:eec874a5fb77d3359dc21c02a5f1934b06bc1e93229370d29ce7f53f4070b6c4
     name: kernel-headers
-    evr: 5.14.0-741.35.1.el9_9
-    sourcerpm: kernel-5.14.0-741.35.1.el9_9.src.rpm
+    evr: 5.14.0-741.37.1.el9_9
+    sourcerpm: kernel-5.14.0-741.37.1.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/l/libmpc-1.2.1-4.el9.x86_64.rpm
     repoid: rhel-9-for-x86_64-appstream-rpms
     size: 66075
