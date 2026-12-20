@@ -3,7 +3,7 @@ title: cluster-draft-access-delegation
 authors:
   - "@rivkyrizel"
 creation-date: 2026-11-16
-last-updated: 2026-11-16
+last-updated: 2026-12-20
 ---
 
 # Delegating Edit Access for Cluster Drafts Prior to Installation
@@ -43,8 +43,8 @@ phase today, which is the bottleneck this RFE is filed against.
   artifacts, discover hosts, install, retrieve credentials.
 - The grant is scoped to that draft and its bound resources, and confers no
   ability to create or import other clusters.
-- The administrator keeps ownership and can list and revoke grants within a
-  stated maximum delay `T`.
+- The administrator keeps ownership and can list and revoke grants; revocation
+  takes effect within AMS propagation time (seconds to low minutes).
 - Revocation is not defeated by resources the engineer created.
 - No user gains access they lack today, other than the delegated draft.
 
@@ -84,12 +84,14 @@ the only combination satisfying both is the one compliance forbids.
 
 Three corollaries, each removing an item from the RFE's scope:
 
-- **Check the configuration first.** Gate 2's subscription path is conditional on
-  `isTenancyEnabled()` (`:39-40`) ← `ENABLE_ORG_TENANCY`, which defaults to
-  `false` (`pkg/auth/authenticator.go:43`) and is set by no manifest here. If it
-  is off in the affected environment, `hasSubscriptionAccess` never consults AMS
-  and Cluster Editor could not work regardless — making the flag a large part of
-  the fix. Confirm the production value before writing code.
+- **`ENABLE_ORG_TENANCY` is a prerequisite, not a code fix.** Gate 2's
+  subscription path is conditional on `isTenancyEnabled()` (`:39-40`) ←
+  `ENABLE_ORG_TENANCY`, which defaults to `false` (`pkg/auth/authenticator.go:43`)
+  and is set by no manifest here. The flag is currently `false` (disabled during
+  testing) and will be re-enabled before the feature is used. When off,
+  `hasSubscriptionAccess` never consults AMS and Cluster Editor grants have no
+  effect. All new code paths are gated on `isTenancyEnabled()`, keeping existing
+  behavior unchanged when the flag is off.
 - **The OCM CLI 404 is expected, not a defect.** A draft's subscription is created
   with `Reserve(true)` and no `external_cluster_id`
   (`pkg/ocm/accounts_mgmt.go:38-67`); that field is set only at install
@@ -129,24 +131,26 @@ Three corollaries, each removing an item from the RFE's scope:
 ### Implementation
 
 **1. Move the create check out of blanket middleware (core change).**
-`ocmAuthorizer` stops applying `allowedToUseAssistedInstaller` to requests
-targeting an existing resource, which are then authorized by the per-resource
-gate. Creation routes (`v2RegisterCluster`, `v2ImportCluster`) keep the
-`AccessReview(create, BareMetalCluster)` check at the route.
-`RegisterInfraEnv` is allowed when `cluster_id` is set in the body and the caller
-passes that cluster's update check; otherwise it requires the global create right,
-keeping unbound late-binding InfraEnv creation provisioner-only. List routes stay
-reachable or the console cannot surface the draft.
+`ocmAuthorizer` continues calling `allowedToUseAssistedInstaller` and caching the
+result as `payload.IsAuthorized`, but no longer fails immediately when
+`!isAuthorized`. Creation routes (`v2RegisterCluster`, `v2ImportCluster`) check
+`IsAuthorized` at the handler and return `403` if false, preserving the financial
+gate. `RegisterInfraEnv` requires `IsAuthorized=true` when no `cluster_id` is set
+(unbound creation stays provisioner-only); when `cluster_id` is set, the caller
+must pass that cluster's update check instead. List routes stay reachable so the
+console can surface the draft.
 
 **Reads by callers without the create right must still require ownership or a
 grant.** This part is load-bearing. `GET` resolves to `hasOwnerAccess` →
 `isObjectOwnedByOrg` (`:119-123`) — org-wide read, today reachable only by callers
-who already pass gate 1. Dropping gate 1 without this rule would let *any*
-authenticated org member read *every* cluster in the organization and download its
-kubeconfig and kubeadmin password, with no grant at all. Preserving today's
-effective access instead — org-wide read for callers passing the create check,
-ownership or a grant for everyone else — keeps the change strictly additive. The
-same caveat applies to list results, filtered by the org-scoped `OwnedBy` (`:71`).
+who already pass gate 1. Dropping gate 1 naively would let *any* authenticated org
+member read *every* cluster in the organization, including kubeconfig and kubeadmin
+password, with no grant at all. Instead, `checkClusterBasedAccess` dispatches on
+`IsAuthorized` for reads: provisioners (`IsAuthorized=true`) continue to get
+`hasOwnerAccess` (org-wide when tenancy is enabled, unchanged); non-provisioners
+(`IsAuthorized=false`) are routed to `hasSubscriptionAccess` — strict owner or
+explicit grant holder. Without a grant, reads return `404`, the same result as
+today. The same split applies to list results filtered by `OwnedBy` (`:71`).
 
 **2. Make delete permission configurable.** `checkClusterBasedAccess:205-209` maps both
 `UpdateAction` and `DeleteAction` to `ocm.AMSActionUpdate`, so an editing grant is
@@ -161,7 +165,12 @@ to `ocm.AMSActionDelete` for clusters and bound resources; updates still require
 Set the flag to `false` for administrator-only deletion with update-only engineer
 grants. Confirm the AMS delete role mapping and migrate affected grant holders
 before changing the production setting; setting it back to `true` restores
-compatibility.
+compatibility. An `update` grant covers all other lifecycle write operations —
+configure, cancel, reset, reinstall, and day-2 add workers — since all map to
+`UpdateAction`. Grants are per individual user; group-based delegation is not
+supported by the AMS `AccessReview` interface. The grant is scoped to the
+subscription: it covers all installation attempts on the same draft (including
+resets); deleting the draft and creating a new one requires a new grant.
 
 **3. Make revocation survive engineer-created resources.**
 `checkInfraEnvBasedAccess:246-250` grants write to the creator before consulting
@@ -172,11 +181,12 @@ Administrators are unaffected, passing the cluster check as owner. Changes
 behavior for a user whose InfraEnv is later bound to a cluster they cannot edit —
 call out in release notes.
 
-**4. Decide what owns engineer-created records.** They are stamped with the
-engineer's `user_name`, which drives `OwnedBy` filtering (`:71`) and makes the
-database contradict the "administrator retains ownership" story. Either stamp the
-delegating administrator, or keep the creator and add an explicit owner concept.
-Main open design question.
+**4. Engineer-created resource ownership.** Resources the engineer creates (hosts,
+InfraEnvs) are stamped with the engineer's `user_name`, which is correct for
+audit. With `ENABLE_ORG_TENANCY=true`, `OwnedBy` filters by `org_id` for
+provisioners, so the administrator sees all org resources in lists regardless. No
+new ownership concept is needed. The cluster record retains the administrator's
+`user_name`.
 
 **5. Bound the revocation delay `T`.** Not purely a policy choice: the OCM client
 caches the authz payload per username for 10 minutes (`pkg/ocm/client.go:96`) and
@@ -199,8 +209,9 @@ is scoped as separate work.
 **Cross-component work.** AMS/OCM: confirm grants can be assigned, listed and
 revoked on `Reserved` subscriptions, which role maps to `update` vs `delete`, and
 propagation latency for `T`. Console: grant management on the draft, and the full
-install journey for a user without Provisioner rights. OCM CLI/docs: document
-binding roles against the subscription.
+install journey for a user without Provisioner rights. OCM CLI/docs: document that grants target the **subscription ID** (not the
+cluster ID); drafts have no `clusters_mgmt` record, so CLI cluster subcommands
+return 404 as expected. Console is sufficient for the full installation workflow.
 
 | Scenario | Applicability |
 |---|---|
@@ -219,12 +230,10 @@ carries the acting username, but nothing marks an action as grant-mediated.
 
 - **Read scope is the principal risk.** Org-wide read already exists
   (`:119-123`), but today only callers passing the global create gate reach it.
-  Removing that gate without the read rule above would expand read and credential
-  access to every authenticated org member, grant or not. The proposal therefore
-  makes ownership or a grant a precondition for reads by callers without the
-  create right. If the customer prefers the simpler model — org-wide read for all
-  members, delegation governing writes only — that is a deliberate expansion of
-  access and must be accepted by them explicitly and in writing beforehand.
+  Removing that gate naively would expand read and credential access to every
+  authenticated org member, grant or not. The implemented read model (grant-gated
+  for non-provisioners, org-wide for provisioners — see implementation #1) prevents
+  this: non-provisioner reads return `404` without a grant, the same as today.
 - **Relaxing the global gate widens the reachable API surface.** Mitigated by
   route-level create checks and the per-resource gate; tests must assert denial,
   not only permission.
@@ -234,21 +243,6 @@ carries the acting username, but nothing marks an action as grant-mediated.
   revocation (#3) need release notes and an AMS role check.
 
 ## Design Details
-
-### Open Questions
-
-1. Is `ENABLE_ORG_TENANCY` enabled in the affected environment? How much of the
-   reported behavior is configuration rather than a missing feature?
-2. Which read model — grant-gated reads for non-provisioners, or org-wide reads
-   for all members with customer sign-off?
-3. Who owns resources the engineer creates (#4)?
-4. Individual-user grants only, or are group grants required?
-5. Which lifecycle actions does a grant cover: cancel, reset, reinstall, day-2
-   workers, post-installation access?
-6. Is the approval unit a draft, an installation attempt, or an entitlement? A
-   draft that is reset and reinstalled is one draft but arguably two installs.
-7. What `T` and residual-access window will the customer accept in writing?
-8. Is CLI access actually needed, or is the console sufficient?
 
 ### UI Impact
 
@@ -262,7 +256,8 @@ write check returns `404` (`:360`), presenting as a missing cluster.
 - **Unit.** Extend the table-driven harness in
   `pkg/auth/rhsso_authz_handler_test.go`: delegated user without create rights
   reaching cluster and InfraEnv endpoints; same user denied on register/import;
-  **non-granted org member denied read and credential download**; edit-grant
+  **non-provisioner org member without grant denied read (404) and credential
+  download; provisioner org member reads unchanged (org-wide)**; edit-grant
   deletion preserved when `ALLOW_DELETE_WITH_EDIT_GRANT` is unset or `true`;
   when `false`, an update-only grant cannot delete but a separate delete grant
   can, while updates remain allowed. Cover clusters and bound resources, and
@@ -271,12 +266,12 @@ write check returns `404` (`:360`), presenting as a missing cluster.
   errors.
 - **Subsystem.** Delegated install against the mocked OCM client: grant → install
   → revoke mid-flight.
-- **Manual QA (staging, real identities).** Agree `T`, credential lifetimes and an
-  allowed-action matrix first, then verify assignment/listing/revocation while
-  `Reserved`; a full install by a non-provisioner from a fresh session; denial of
-  creation, import, grant management and unassigned drafts; revocation before,
-  during and after discovery taking effect within `T`; and issued image tokens
-  behaving exactly as documented.
+- **Manual QA (staging, real identities).** Verify assignment/listing/revocation
+  while `Reserved`; a full install by a non-provisioner from a fresh session;
+  denial of creation, import, grant management and unassigned drafts; revocation
+  before, during and after discovery taking effect within AMS propagation time; and
+  issued image tokens remaining valid up to `IMAGE_EXPIRATION_TIME` after
+  revocation.
 
 ## Drawbacks
 
