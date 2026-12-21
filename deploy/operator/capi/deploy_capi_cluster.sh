@@ -89,26 +89,14 @@ if [ "${DISCONNECTED}" = "true" ]; then
       export PROVIDER_IMAGE="${PROVIDER_LOCAL_IMAGE}"
     fi
   
-    # Dynamically resolve the CAPI core controller image from the actual
-    # test payload. HyperShift uses a backward-compatible pinned CAPI
-    # image for payloads < 4.21.0 (backwardcompat.go); for >= 4.21.0
-    # it uses the payload's own cluster-capi-controllers image.
-    #
-    # The backward-compat pinned image comes from this OCP 4.22 release
-    # (see hypershift/support/backwardcompat/backwardcompat.go source comment):
-    BACKWARD_COMPAT_RELEASE="quay.io/openshift-release-dev/ocp-release@sha256:1dbbdfdde4bb3f3ed4bca965e810a2990a3913990fb4a57072764b771f604554"
+    # [TEMP]. Mirror the HyperShift backward-compat release and its CAPI image
+    # until hypershift/support/backwardcompat/backwardcompat.go is removed.
+    # SHA must match the HyperShift operator's release branch (release-4.21 /
+    # release-4.22 use sha256:7f183e9b...; main uses a different digest).
+    BACKWARD_COMPAT_RELEASE="quay.io/openshift-release-dev/ocp-release@sha256:7f183e9b5610a2c9f9aabfd5906b418adfbe659f441b019933426a19bf6a5962"
 
     if [[ -z "${RELEASE_IMAGE_HCP_OVERRIDE:-}" ]]; then
-      RELEASE_IMAGE="${ASSISTED_OPENSHIFT_INSTALL_RELEASE_IMAGE}"
-      PAYLOAD_VERSION=$(oc adm release info "${RELEASE_IMAGE}" -o jsonpath='{.metadata.version}')
-
-      if printf '%s\n' "4.21.0" "${PAYLOAD_VERSION}" | sort -V | head -1 | grep -qx "4.21.0"; then
-        # Payload >= 4.21.0 — HyperShift uses the payload's own CAPI image
-        RELEASE_IMAGE_HCP_OVERRIDE="${RELEASE_IMAGE}"
-      else
-        # Payload < 4.21.0 — HyperShift uses the backward-compat pinned release
-        RELEASE_IMAGE_HCP_OVERRIDE="${BACKWARD_COMPAT_RELEASE}"
-      fi
+      RELEASE_IMAGE_HCP_OVERRIDE="${BACKWARD_COMPAT_RELEASE}"
     fi
 
     if [[ -z "${CAPI_IMAGE:-}" ]]; then
@@ -122,6 +110,7 @@ mirror:
   additionalImages:
   - name: ${RELEASE_IMAGE_HCP_OVERRIDE}
   - name: ${CAPI_IMAGE}
+  - name: ${BACKWARD_COMPAT_RELEASE}
 EOM
     run_mirror_command_with_retry oc-mirror --config isc.yaml \
       --authfile "${AUTHFILE}" \
