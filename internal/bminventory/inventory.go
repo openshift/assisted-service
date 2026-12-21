@@ -5526,8 +5526,7 @@ func (b *bareMetalInventory) validateInfraEnvCreateParams(ctx context.Context, p
 
 	if params.InfraenvCreateParams.SSHAuthorizedKey != nil && *params.InfraenvCreateParams.SSHAuthorizedKey != "" {
 		if err = validations.ValidateSSHPublicKey(*params.InfraenvCreateParams.SSHAuthorizedKey); err != nil {
-			err = errors.Errorf("SSH key is not valid")
-			return err
+			return errors.Wrap(err, "SSH key is not valid")
 		}
 	}
 

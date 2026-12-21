@@ -9088,6 +9088,21 @@ var _ = Describe("infraEnvs", func() {
 			Expect(dbInfraEnv.ImageTokenKey).NotTo(Equal(""))
 		})
 
+		It("invalid ssh key returns the underlying validation error", func() {
+			mockEvents.EXPECT().SendInfraEnvEvent(gomock.Any(), eventstest.NewEventMatcher(
+				eventstest.WithNameMatcher(eventgen.InfraEnvRegistrationFailedEventName),
+				eventstest.WithMessageContainsMatcher("Malformed SSH key"))).Times(1)
+			reply := bm.RegisterInfraEnv(ctx, installer.RegisterInfraEnvParams{
+				InfraenvCreateParams: &models.InfraEnvCreateParams{
+					Name:             swag.String("some-infra-env-name"),
+					OpenshiftVersion: "4.8.0-fc.0",
+					PullSecret:       swag.String(fakePullSecret),
+					SSHAuthorizedKey: swag.String("not-a-valid-ssh-key"),
+				},
+			})
+			verifyApiErrorString(reply, http.StatusBadRequest, "Malformed SSH key")
+		})
+
 		It("happy flow with kernel parameters", func() {
 			mockInfraEnvRegisterSuccess()
 			MinimalOpenShiftVersionForNoneHA := "4.8.0-fc.0"
