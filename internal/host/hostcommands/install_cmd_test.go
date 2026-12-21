@@ -30,8 +30,9 @@ import (
 )
 
 const (
-	defaultMCOImage    = "mcoImage"
-	ocpMustGatherImage = "mustGatherImage"
+	defaultMCOImage         = "mcoImage"
+	ocpMustGatherImage      = "mustGatherImage"
+	testIgnitionCoreOSImage = "quay.io/openshift-release-dev/ocp-v4.0-art-dev@sha256:abc123"
 )
 
 var defaultMustGatherVersion = versions.MustGatherVersion{
@@ -151,6 +152,49 @@ var _ = Describe("installcmd", func() {
 		Entry("Enable MCO reboot is false. Higher version - installation disk is device mapper device", true, "4.16.0", models.ClusterCPUArchitectureX8664, false, true, false),
 	)
 
+	DescribeTable("enable MCO reboot values for day2 clusters",
+		func(enableMcoReboot bool, version string, clusterArchitecture string, infraEnvArchitecture string, coreOSImage string, deviceMapperDevice bool, expected bool) {
+			installCommand := NewInstallCmd(common.GetTestLog(), db, mockValidator, mockRelease, instructionConfig, mockEvents, mockVersions, enableMcoReboot, true)
+			mockValidator.EXPECT().GetHostInstallationPath(gomock.Any()).Return(common.TestDiskId).Times(1)
+			Expect(db.Model(&common.Cluster{}).Where("id = ?", clusterId).Updates(map[string]interface{}{
+				"kind":              models.ClusterKindAddHostsCluster,
+				"openshift_version": version,
+				"cpu_architecture":  clusterArchitecture,
+			}).Error).ToNot(HaveOccurred())
+			Expect(db.Model(&common.InfraEnv{}).Where("id = ?", infraEnvId).Update("cpu_architecture", infraEnvArchitecture).Error).ToNot(HaveOccurred())
+
+			host.Kind = swag.String(models.HostKindAddToExistingClusterHost)
+			host.Role = models.HostRoleWorker
+			if coreOSImage != "" {
+				host.APIVipConnectivity = buildAPIVipConnectivityWithCoreOSImage(coreOSImage)
+			}
+
+			if deviceMapperDevice {
+				var inventory models.Inventory
+				Expect(json.Unmarshal([]byte(host.Inventory), &inventory)).ToNot(HaveOccurred())
+				Expect(inventory.Disks).To(HaveLen(1))
+				inventory.Disks[0].Path = "/dev/dm-0"
+				newInventoryBytes, err := json.Marshal(inventory)
+				Expect(err).ToNot(HaveOccurred())
+				host.Inventory = string(newInventoryBytes)
+			}
+
+			installCmdSteps, stepErr = installCommand.GetSteps(ctx, &host)
+			Expect(stepErr).ToNot(HaveOccurred())
+			Expect(installCmdSteps).To(HaveLen(1))
+			Expect(generateRequestForStep(installCmdSteps[0]).EnableSkipMcoReboot).To(Equal(expected))
+		},
+		Entry("Empty version. CoreOS image in ignition", true, "", "", models.ClusterCPUArchitectureX8664, testIgnitionCoreOSImage, false, true),
+		Entry("Empty version. CoreOS image in ignition - arm64", true, "", "", models.ClusterCPUArchitectureArm64, testIgnitionCoreOSImage, false, true),
+		Entry("Empty version. CoreOS image in ignition - s390x", true, "", "", models.ClusterCPUArchitectureS390x, testIgnitionCoreOSImage, false, false),
+		Entry("Empty version. No CoreOS image in ignition", true, "", "", models.ClusterCPUArchitectureX8664, "", false, false),
+		Entry("Empty version. Enable MCO reboot is false", false, "", "", models.ClusterCPUArchitectureX8664, testIgnitionCoreOSImage, false, false),
+		Entry("Empty version. Installation disk is device mapper device", true, "", "", models.ClusterCPUArchitectureX8664, testIgnitionCoreOSImage, true, false),
+		Entry("Lower version. CoreOS image in ignition", true, "4.14.0", models.ClusterCPUArchitectureX8664, models.ClusterCPUArchitectureX8664, testIgnitionCoreOSImage, false, false),
+		Entry("Higher version. No CoreOS image in ignition", true, "4.16.0", models.ClusterCPUArchitectureX8664, models.ClusterCPUArchitectureX8664, "", false, true),
+		Entry("Higher version. No cluster architecture - s390x", true, "4.16.0", "", models.ClusterCPUArchitectureS390x, testIgnitionCoreOSImage, false, false),
+	)
+
 	DescribeTable("notify num reboots",
 		func(notifyNumReboots bool) {
 			installCommand := NewInstallCmd(common.GetTestLog(), db, mockValidator, mockRelease, instructionConfig, mockEvents, mockVersions, true, notifyNumReboots)
@@ -177,6 +221,17 @@ var _ = Describe("installcmd", func() {
 		validateInstallCommand(installCmd, installCmdSteps[0], models.HostRoleMaster, infraEnvId, clusterId, *host.ID, common.TestDiskId, nil, common.MinMasterHostsNeededForInstallationInHaMode, true, common.TestDefaultConfig.OpenShiftVersion, true)
 		hostFromDb := hostutil.GetHostFromDB(*host.ID, infraEnvId, db)
 		Expect(hostFromDb.InstallerVersion).Should(Equal(DefaultInstructionConfig.InstallerImage))
+	})
+
+	It("get_step_day1_empty_version_with_coreos_image_skip_mco_reboot_disabled", func() {
+		Expect(db.Model(&common.Cluster{}).Where("id = ?", clusterId).Update("openshift_version", "").Error).ToNot(HaveOccurred())
+		host.APIVipConnectivity = buildAPIVipConnectivityWithCoreOSImage(testIgnitionCoreOSImage)
+		mockValidator.EXPECT().GetHostInstallationPath(gomock.Any()).Return(common.TestDiskId).Times(1)
+		mockGetReleaseImage(1)
+		mockImages(1)
+		installCmdSteps, stepErr = installCmd.GetSteps(ctx, &host)
+		postvalidation(false, false, installCmdSteps[0], stepErr, models.HostRoleMaster)
+		Expect(generateRequestForStep(installCmdSteps[0]).EnableSkipMcoReboot).To(BeFalse())
 	})
 
 	It("get_step_pre_4.15_skip_mco_reboot_disabled", func() {

@@ -112,6 +112,20 @@ func (i *installCmd) GetSteps(ctx context.Context, host *models.Host) ([]*models
 	return []*models.Step{step}, nil
 }
 
+// isSkipMcoRebootSupported returns true if the MCO reboot can be skipped for the given host, based on the
+// OpenShift version of the cluster it is joining.
+func isSkipMcoRebootSupported(cluster *common.Cluster, host *models.Host) bool {
+	// The version of imported day-2 clusters may be unknown (e.g. no ImageSetRef). The installer skips the
+	// reboot by writing the OS image from the worker ignition, so rely on that image being present instead.
+	// Hosts joining with a version older than 4.15 pass this check too, but the MCO may still reboot them.
+	if cluster.OpenshiftVersion == "" && common.IsDay2Cluster(cluster) {
+		return hostutil.GetCoreOSImageFromIgnition(host) != ""
+	}
+
+	supported, err := common.BaseVersionGreaterOrEqual(common.MinimalVersionForSKipMCOReboot, cluster.OpenshiftVersion)
+	return err == nil && supported
+}
+
 func (i *installCmd) getFullInstallerCommand(ctx context.Context, cluster *common.Cluster, host *models.Host, inventory *models.Inventory, infraEnv *common.InfraEnv, bootdevice string) (string, error) {
 	role := common.GetEffectiveRole(host)
 	if host.Bootstrap {
@@ -135,22 +149,17 @@ func (i *installCmd) getFullInstallerCommand(ctx context.Context, cluster *commo
 		return "", errors.Wrap(err, "failed checking if the host's installation disk is a device mapper device")
 	}
 
-	skipMCORebootVersionSupported, err := common.BaseVersionGreaterOrEqual(common.MinimalVersionForSKipMCOReboot, cluster.OpenshiftVersion)
-	if err != nil {
-		skipMCORebootVersionSupported = false
-	}
-
-	request.EnableSkipMcoReboot = i.enableSkipMcoReboot &&
-		cluster.CPUArchitecture != models.ClusterCPUArchitectureS390x &&
-		skipMCORebootVersionSupported &&
-		!lo.FromPtr(deviceMapperDevice)
-	request.NotifyNumReboots = i.notifyNumReboots
-
 	cpuArch := cluster.CPUArchitecture
 	// cluster cpu arch is not set for imported clusters so use infraenv for this case
 	if cpuArch == "" {
 		cpuArch = infraEnv.CPUArchitecture
 	}
+
+	request.EnableSkipMcoReboot = i.enableSkipMcoReboot &&
+		cpuArch != models.ClusterCPUArchitectureS390x &&
+		isSkipMcoRebootSupported(cluster, host) &&
+		!lo.FromPtr(deviceMapperDevice)
+	request.NotifyNumReboots = i.notifyNumReboots
 
 	installToDisk := inventory != nil && inventory.Boot != nil && inventory.Boot.DeviceType == models.BootDeviceTypePersistent
 	isDay2 := swag.StringValue(cluster.Kind) == models.ClusterKindAddHostsCluster
