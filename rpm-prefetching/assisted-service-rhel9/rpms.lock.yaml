@@ -4,13 +4,13 @@ lockfileVendor: redhat
 arches:
 - arch: aarch64
   packages:
-  - url: https://cdn.redhat.com/content/dist/layered/rhel9/aarch64/rhocp/4.17/os/Packages/o/openshift-clients-4.17.0-202610221631.p2.g28d0040.assembly.stream.el9.aarch64.rpm
+  - url: https://cdn.redhat.com/content/dist/layered/rhel9/aarch64/rhocp/4.17/os/Packages/o/openshift-clients-4.17.0-202612110122.p2.g4bdd7f6.assembly.stream.el9.aarch64.rpm
     repoid: rhocp-4.17-for-rhel-9-aarch64-rpms
-    size: 55884568
-    checksum: sha256:17b9781fcdc4aa6a5cd531f3fe101e0aa0016e510605f7642568204f3f786021
+    size: 55855906
+    checksum: sha256:38fc62a49a43f0f9ba6f9137a2391e25f4570e49b4613dd30f762af29aba4dec
     name: openshift-clients
-    evr: 4.17.0-202610221631.p2.g28d0040.assembly.stream.el9
-    sourcerpm: openshift-clients-4.17.0-202610221631.p2.g28d0040.assembly.stream.el9.src.rpm
+    evr: 4.17.0-202612110122.p2.g4bdd7f6.assembly.stream.el9
+    sourcerpm: openshift-clients-4.17.0-202612110122.p2.g4bdd7f6.assembly.stream.el9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/c/containers-common-5.8-2.el9.aarch64.rpm
     repoid: rhel-9-for-aarch64-appstream-rpms
     size: 174686
@@ -25,20 +25,20 @@ arches:
     name: cpp
     evr: 11.5.0-17.el9_9
     sourcerpm: gcc-11.5.0-17.el9_9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/c/criu-3.19-6.el9.aarch64.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/c/criu-3.19-7.el9_9.aarch64.rpm
     repoid: rhel-9-for-aarch64-appstream-rpms
-    size: 571462
-    checksum: sha256:138879d95a74da030f2ffeb0b67b96cfd2c22e299c334a3d78023c6472465e5f
+    size: 566639
+    checksum: sha256:f1c345c11e9ae54c1072bfb324a7a26bd1a1ce0ec46828c6e14845a038b4c54d
     name: criu
-    evr: 3.19-6.el9
-    sourcerpm: criu-3.19-6.el9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/c/criu-libs-3.19-6.el9.aarch64.rpm
+    evr: 3.19-7.el9_9
+    sourcerpm: criu-3.19-7.el9_9.src.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/c/criu-libs-3.19-7.el9_9.aarch64.rpm
     repoid: rhel-9-for-aarch64-appstream-rpms
-    size: 36803
-    checksum: sha256:681df273d9eb466a20e7b24f019805104245eb52f5922128de619f797e662c41
+    size: 36692
+    checksum: sha256:20063366ae192bb8d0eb62d31a70dd9bbf381a55b13ae903a3e1eed0d3e97d83
     name: criu-libs
-    evr: 3.19-6.el9
-    sourcerpm: criu-3.19-6.el9.src.rpm
+    evr: 3.19-7.el9_9
+    sourcerpm: criu-3.19-7.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/aarch64/appstream/os/Packages/c/crun-1.29.1-1.el9.aarch64.rpm
     repoid: rhel-9-for-aarch64-appstream-rpms
     size: 258471
@@ -953,13 +953,13 @@ arches:
   module_metadata: []
 - arch: ppc64le
   packages:
-  - url: https://cdn.redhat.com/content/dist/layered/rhel9/ppc64le/rhocp/4.17/os/Packages/o/openshift-clients-4.17.0-202610221631.p2.g28d0040.assembly.stream.el9.ppc64le.rpm
+  - url: https://cdn.redhat.com/content/dist/layered/rhel9/ppc64le/rhocp/4.17/os/Packages/o/openshift-clients-4.17.0-202612110122.p2.g4bdd7f6.assembly.stream.el9.ppc64le.rpm
     repoid: rhocp-4.17-for-rhel-9-ppc64le-rpms
-    size: 52716949
-    checksum: sha256:d794493ca525e2cc0962126cc06fad5c0f06fb6b64ef6d1b89be52f3d56b4fec
+    size: 52731111
+    checksum: sha256:20d4b08400acfb894efdbafcababa6ce68ef72fe3485de1de3c9b353785fef7a
     name: openshift-clients
-    evr: 4.17.0-202610221631.p2.g28d0040.assembly.stream.el9
-    sourcerpm: openshift-clients-4.17.0-202610221631.p2.g28d0040.assembly.stream.el9.src.rpm
+    evr: 4.17.0-202612110122.p2.g4bdd7f6.assembly.stream.el9
+    sourcerpm: openshift-clients-4.17.0-202612110122.p2.g4bdd7f6.assembly.stream.el9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/c/containers-common-5.8-2.el9.ppc64le.rpm
     repoid: rhel-9-for-ppc64le-appstream-rpms
     size: 174715
@@ -974,20 +974,20 @@ arches:
     name: cpp
     evr: 11.5.0-17.el9_9
     sourcerpm: gcc-11.5.0-17.el9_9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/c/criu-3.19-6.el9.ppc64le.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/c/criu-3.19-7.el9_9.ppc64le.rpm
     repoid: rhel-9-for-ppc64le-appstream-rpms
-    size: 616974
-    checksum: sha256:7730a8a9fe707aa38b9bf1192a8fd752d7997743588506490d4d5b12c0157c7d
+    size: 618165
+    checksum: sha256:868a814f28d2f43730e67dd09acb45452f0315c541bbb0fde0c1e53457dece3c
     name: criu
-    evr: 3.19-6.el9
-    sourcerpm: criu-3.19-6.el9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/c/criu-libs-3.19-6.el9.ppc64le.rpm
+    evr: 3.19-7.el9_9
+    sourcerpm: criu-3.19-7.el9_9.src.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/c/criu-libs-3.19-7.el9_9.ppc64le.rpm
     repoid: rhel-9-for-ppc64le-appstream-rpms
-    size: 39206
-    checksum: sha256:d2d0c8f6c842e8b4ef38bbadecc47b990e5f211e95225bc63aeac7aeaa8cf487
+    size: 39297
+    checksum: sha256:9212771c3b771471ac9c7514bdd1f00b1719cf9b212af6ada473c1f39be1d630
     name: criu-libs
-    evr: 3.19-6.el9
-    sourcerpm: criu-3.19-6.el9.src.rpm
+    evr: 3.19-7.el9_9
+    sourcerpm: criu-3.19-7.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/ppc64le/appstream/os/Packages/c/crun-1.29.1-1.el9.ppc64le.rpm
     repoid: rhel-9-for-ppc64le-appstream-rpms
     size: 300452
@@ -1902,13 +1902,13 @@ arches:
   module_metadata: []
 - arch: s390x
   packages:
-  - url: https://cdn.redhat.com/content/dist/layered/rhel9/s390x/rhocp/4.17/os/Packages/o/openshift-clients-4.17.0-202610221631.p2.g28d0040.assembly.stream.el9.s390x.rpm
+  - url: https://cdn.redhat.com/content/dist/layered/rhel9/s390x/rhocp/4.17/os/Packages/o/openshift-clients-4.17.0-202612110122.p2.g4bdd7f6.assembly.stream.el9.s390x.rpm
     repoid: rhocp-4.17-for-rhel-9-s390x-rpms
-    size: 54447286
-    checksum: sha256:f8dfe7d54f76d2d385b14ba90d0e944f7e235aedc592bdcfa84021509844912a
+    size: 54449532
+    checksum: sha256:c0d8ae60d484864ffdda2f5f887f35dd82651a17df91d56ab9a4a353d564f63f
     name: openshift-clients
-    evr: 4.17.0-202610221631.p2.g28d0040.assembly.stream.el9
-    sourcerpm: openshift-clients-4.17.0-202610221631.p2.g28d0040.assembly.stream.el9.src.rpm
+    evr: 4.17.0-202612110122.p2.g4bdd7f6.assembly.stream.el9
+    sourcerpm: openshift-clients-4.17.0-202612110122.p2.g4bdd7f6.assembly.stream.el9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/c/containers-common-5.8-2.el9.s390x.rpm
     repoid: rhel-9-for-s390x-appstream-rpms
     size: 174713
@@ -1923,20 +1923,20 @@ arches:
     name: cpp
     evr: 11.5.0-17.el9_9
     sourcerpm: gcc-11.5.0-17.el9_9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/c/criu-3.19-6.el9.s390x.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/c/criu-3.19-7.el9_9.s390x.rpm
     repoid: rhel-9-for-s390x-appstream-rpms
-    size: 551125
-    checksum: sha256:7f6cfc2a16210f9930e67d2be06b9b80a0c5adbe4bc4eb1512cc8f0091b78134
+    size: 548739
+    checksum: sha256:71f31c854ca60d1ab39afe2b9c8d53e463372c87bf3c79662455b84fde36e674
     name: criu
-    evr: 3.19-6.el9
-    sourcerpm: criu-3.19-6.el9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/c/criu-libs-3.19-6.el9.s390x.rpm
+    evr: 3.19-7.el9_9
+    sourcerpm: criu-3.19-7.el9_9.src.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/c/criu-libs-3.19-7.el9_9.s390x.rpm
     repoid: rhel-9-for-s390x-appstream-rpms
-    size: 36730
-    checksum: sha256:df31cd0da6f0cc4a98d69f72efaa00961fa418fd454b49bea17b0ead42604b51
+    size: 36879
+    checksum: sha256:803c41c139c217dd0a52ab354a28f34f47bc22255563d12dd5d2bd64f2f105de
     name: criu-libs
-    evr: 3.19-6.el9
-    sourcerpm: criu-3.19-6.el9.src.rpm
+    evr: 3.19-7.el9_9
+    sourcerpm: criu-3.19-7.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/s390x/appstream/os/Packages/c/crun-1.29.1-1.el9.s390x.rpm
     repoid: rhel-9-for-s390x-appstream-rpms
     size: 256295
@@ -2858,13 +2858,13 @@ arches:
   module_metadata: []
 - arch: x86_64
   packages:
-  - url: https://cdn.redhat.com/content/dist/layered/rhel9/x86_64/rhocp/4.17/os/Packages/o/openshift-clients-4.17.0-202610221631.p2.g28d0040.assembly.stream.el9.x86_64.rpm
+  - url: https://cdn.redhat.com/content/dist/layered/rhel9/x86_64/rhocp/4.17/os/Packages/o/openshift-clients-4.17.0-202612110122.p2.g4bdd7f6.assembly.stream.el9.x86_64.rpm
     repoid: rhocp-4.17-for-rhel-9-x86_64-rpms
-    size: 56564679
-    checksum: sha256:d84ae29b2ece07f01070bc7a6feebc63fab8fc095ec370d616efbde860311e2c
+    size: 56629574
+    checksum: sha256:0161b8f852f3cdc82e22182790ca7526fc687dd71d3509c2094e84152ce59bf4
     name: openshift-clients
-    evr: 4.17.0-202610221631.p2.g28d0040.assembly.stream.el9
-    sourcerpm: openshift-clients-4.17.0-202610221631.p2.g28d0040.assembly.stream.el9.src.rpm
+    evr: 4.17.0-202612110122.p2.g4bdd7f6.assembly.stream.el9
+    sourcerpm: openshift-clients-4.17.0-202612110122.p2.g4bdd7f6.assembly.stream.el9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/c/containers-common-5.8-2.el9.x86_64.rpm
     repoid: rhel-9-for-x86_64-appstream-rpms
     size: 174748
@@ -2879,20 +2879,20 @@ arches:
     name: cpp
     evr: 11.5.0-17.el9_9
     sourcerpm: gcc-11.5.0-17.el9_9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/c/criu-3.19-6.el9.x86_64.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/c/criu-3.19-7.el9_9.x86_64.rpm
     repoid: rhel-9-for-x86_64-appstream-rpms
-    size: 581615
-    checksum: sha256:ab52daaa42441eba8b89ee7e708329d27ea88a6c62741a94fd7fe448062e79c4
+    size: 583649
+    checksum: sha256:2e4269fb4ceb1fc8ab1aac8104feb78fb29a3348fbd0ba382a9ee76d03dd64ec
     name: criu
-    evr: 3.19-6.el9
-    sourcerpm: criu-3.19-6.el9.src.rpm
-  - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/c/criu-libs-3.19-6.el9.x86_64.rpm
+    evr: 3.19-7.el9_9
+    sourcerpm: criu-3.19-7.el9_9.src.rpm
+  - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/c/criu-libs-3.19-7.el9_9.x86_64.rpm
     repoid: rhel-9-for-x86_64-appstream-rpms
-    size: 37423
-    checksum: sha256:9c22eadcc75b10f36ca2a9984ba2c7ab7fcdfe61c7eff5bc37f183eb378e2a03
+    size: 37565
+    checksum: sha256:854e09bb070e01154d4cb338186e3a61bb788cc5100fc908a306a5d71b6372f2
     name: criu-libs
-    evr: 3.19-6.el9
-    sourcerpm: criu-3.19-6.el9.src.rpm
+    evr: 3.19-7.el9_9
+    sourcerpm: criu-3.19-7.el9_9.src.rpm
   - url: https://cdn.redhat.com/content/dist/rhel9/9/x86_64/appstream/os/Packages/c/crun-1.29.1-1.el9.x86_64.rpm
     repoid: rhel-9-for-x86_64-appstream-rpms
     size: 276031
