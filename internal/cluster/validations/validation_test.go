@@ -2,7 +2,14 @@ package validations
 
 import (
 	"context"
+	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"encoding/base64"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +25,7 @@ import (
 	"github.com/openshift/assisted-service/pkg/testutil"
 	"github.com/patrickmn/go-cache"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/crypto/ssh"
 )
 
 // #nosec
@@ -217,6 +225,38 @@ var _ = Describe("Pull secret validation", func() {
 	})
 })
 
+func generateSKEd25519PublicKey() string {
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	Expect(err).ShouldNot(HaveOccurred())
+	blob := ssh.Marshal(struct {
+		Name        string
+		KeyBytes    []byte
+		Application string
+	}{
+		Name:        ssh.KeyAlgoSKED25519,
+		KeyBytes:    []byte(pub),
+		Application: "ssh:",
+	})
+	return "sk-ssh-ed25519@openssh.com " + base64.StdEncoding.EncodeToString(blob) + " test@sk-ed25519"
+}
+
+func generateSKECDSA256PublicKey() string {
+	priv, err := ecdh.P256().GenerateKey(rand.Reader)
+	Expect(err).ShouldNot(HaveOccurred())
+	blob := ssh.Marshal(struct {
+		Name        string
+		Curve       string
+		Key         []byte
+		Application string
+	}{
+		Name:        ssh.KeyAlgoSKECDSA256,
+		Curve:       "nistp256",
+		Key:         priv.PublicKey().Bytes(),
+		Application: "ssh:",
+	})
+	return "sk-ecdsa-sha2-nistp256@openssh.com " + base64.StdEncoding.EncodeToString(blob) + " test@sk-ecdsa"
+}
+
 var _ = Describe("SSH Key validation", func() {
 	It("valid ssh key", func() {
 		err := ValidateSSHPublicKey(validSSHPublicKey)
@@ -241,6 +281,61 @@ var _ = Describe("SSH Key validation", func() {
 	It("valid ssh keys with blank lines", func() {
 		err := ValidateSSHPublicKey(validSSHPublicKey + "\n\n" + validSSHPublicKey)
 		Expect(err).Should(BeNil())
+	})
+	It("valid ssh-ed25519 key", func() {
+		pub, _, err := ed25519.GenerateKey(rand.Reader)
+		Expect(err).ShouldNot(HaveOccurred())
+		key, err := ssh.NewPublicKey(pub)
+		Expect(err).ShouldNot(HaveOccurred())
+		err = ValidateSSHPublicKey(strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))) + " test@ed25519")
+		Expect(err).Should(BeNil())
+	})
+	It("valid ecdsa-sha2-nistp256 key", func() {
+		priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		Expect(err).ShouldNot(HaveOccurred())
+		key, err := ssh.NewPublicKey(&priv.PublicKey)
+		Expect(err).ShouldNot(HaveOccurred())
+		err = ValidateSSHPublicKey(strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))) + " test@ecdsa")
+		Expect(err).Should(BeNil())
+	})
+	It("valid sk-ssh-ed25519@openssh.com key", func() {
+		err := ValidateSSHPublicKey(generateSKEd25519PublicKey())
+		Expect(err).Should(BeNil())
+	})
+	It("valid sk-ecdsa-sha2-nistp256@openssh.com key", func() {
+		err := ValidateSSHPublicKey(generateSKECDSA256PublicKey())
+		Expect(err).Should(BeNil())
+	})
+	It("valid sk-ssh-ed25519@openssh.com key with no-touch-required option", func() {
+		err := ValidateSSHPublicKey("no-touch-required " + generateSKEd25519PublicKey())
+		Expect(err).Should(BeNil())
+	})
+	It("valid sk-ssh-ed25519@openssh.com key with authorized_keys from option", func() {
+		err := ValidateSSHPublicKey(`from="192.0.2.1,192.0.2.2" ` + generateSKEd25519PublicKey())
+		Expect(err).Should(BeNil())
+	})
+	It("parseable but unsupported certificate key is rejected", func() {
+		_, caPriv, err := ed25519.GenerateKey(rand.Reader)
+		Expect(err).ShouldNot(HaveOccurred())
+		caSigner, err := ssh.NewSignerFromKey(caPriv)
+		Expect(err).ShouldNot(HaveOccurred())
+
+		pub, _, err := ed25519.GenerateKey(rand.Reader)
+		Expect(err).ShouldNot(HaveOccurred())
+		userKey, err := ssh.NewPublicKey(pub)
+		Expect(err).ShouldNot(HaveOccurred())
+
+		cert := ssh.Certificate{
+			CertType:        ssh.UserCert,
+			Key:             userKey,
+			ValidPrincipals: []string{"test-user"},
+			ValidBefore:     ssh.CertTimeInfinity,
+		}
+		err = cert.SignCert(rand.Reader, caSigner)
+		Expect(err).ShouldNot(HaveOccurred())
+
+		err = ValidateSSHPublicKey(strings.TrimSpace(string(ssh.MarshalAuthorizedKey(&cert))))
+		Expect(err).ShouldNot(BeNil())
 	})
 	It("invalid ssh key", func() {
 		var err error

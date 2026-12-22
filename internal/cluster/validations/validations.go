@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/distribution/reference"
@@ -35,20 +36,10 @@ const (
 	clusterNameRegex                = "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
 	clusterNameRegexForNonePlatform = "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)*$"
 	CloudOpenShiftCom               = "cloud.openshift.com"
-	// sshPublicKeyRegex matches a supported public-key line (OCPBUGSM-13814).
-	// Known authorized_keys options are stripped before matching so prefixes
-	// such as from= are accepted (MGMT-25133) while junk prefixes are not.
-	sshPublicKeyRegex = "^(ssh-rsa AAAAB3NzaC1yc2|ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNT|ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzOD|ecdsa-sha2-nistp521 AAAAE2VjZHNhLXNoYTItbmlzdHA1MjEAAAAIbmlzdHA1Mj|ssh-ed25519 AAAAC3NzaC1lZDI1NTE5|ssh-dss AAAAB3NzaC1kc3)[0-9A-Za-z+/]+[=]{0,3}( .*)?$"
 	// Size of the file used to embed an ignition config archive within an RHCOS ISO: 256 KiB
 	// See: https://github.com/coreos/coreos-assembler/blob/d2c968a1f3c75713a4e1449e3da657c5d5a5d7e7/src/cmd-buildextend-live#L113-L114
 	IgnitionImageSizePadding = 256 * 1024
 )
-
-var regexpSshPublicKey *regexp.Regexp
-
-func init() {
-	regexpSshPublicKey, _ = regexp.Compile(sshPublicKeyRegex)
-}
 
 // allowedSSHAuthorizedKeyOptions maps sshd(8) authorized_keys option keywords
 // (lowercase) to whether the option requires a value.
@@ -114,11 +105,17 @@ func ValidateNoProxyFormat(noProxy string, ocpVersion string) error {
 	return validations.ValidateNoProxyFormat(noProxy)
 }
 
-func ValidateSSHPublicKey(sshPublicKeys string) error {
-	if regexpSshPublicKey == nil {
-		return errors.New("Can't parse SSH keys.")
-	}
+var allowedSSHPublicKeyTypes = []string{
+	ssh.KeyAlgoRSA,
+	ssh.KeyAlgoECDSA256,
+	ssh.KeyAlgoECDSA384,
+	ssh.KeyAlgoECDSA521,
+	ssh.KeyAlgoED25519,
+	ssh.KeyAlgoSKED25519,
+	ssh.KeyAlgoSKECDSA256,
+}
 
+func ValidateSSHPublicKey(sshPublicKeys string) error {
 	for _, sshPublicKey := range strings.Split(sshPublicKeys, "\n") {
 		sshPublicKey = strings.TrimSpace(sshPublicKey)
 		if sshPublicKey == "" {
@@ -130,11 +127,16 @@ func ValidateSSHPublicKey(sshPublicKeys string) error {
 			return errors.Wrapf(err, "Malformed SSH key: %s", sshPublicKey)
 		}
 
-		keyForRegex := sshKeyLineForTypeRegex(sshPublicKey, pub, options)
-		if !regexpSshPublicKey.Match([]byte(keyForRegex)) {
+		if len(options) > 0 && !sshAuthorizedKeyOptionsAllowed(options) {
 			return errors.Errorf(
-				"SSH key: %s does not match any supported type: ssh-rsa, ssh-ed25519, ecdsa-[VARIANT]",
-				sshPublicKey)
+				"SSH key: %s contains unsupported authorized_keys options: %v",
+				sshPublicKey, options)
+		}
+
+		if !slices.Contains(allowedSSHPublicKeyTypes, pub.Type()) {
+			return errors.Errorf(
+				"SSH key: %s does not match any supported type: %v",
+				sshPublicKey, allowedSSHPublicKeyTypes)
 		}
 	}
 
@@ -153,13 +155,6 @@ func sshAuthorizedKeyOptionsAllowed(options []string) bool {
 		}
 	}
 	return true
-}
-
-func sshKeyLineForTypeRegex(sshPublicKey string, pub ssh.PublicKey, options []string) string {
-	if len(options) == 0 || !sshAuthorizedKeyOptionsAllowed(options) {
-		return sshPublicKey
-	}
-	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub)))
 }
 
 func ValidatePEMCertificateBundle(bundle string) error {
