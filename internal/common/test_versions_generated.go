@@ -91,12 +91,12 @@ var testOsImagesByArch = map[string]map[string][]testOsImage{
 		"5.1": {
 			{
 				Version:  "9.8.20261108-0",
-				URL:      "https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/pre-release/5.1.0-rc.1/rhcos-5.1.0-rc.1-aarch64-live-iso.aarch64.iso",
+				URL:      "https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/pre-release/5.1.0-rc.2/rhcos-5.1.0-rc.2-aarch64-live-iso.aarch64.iso",
 				OsStream: "rhel-9",
 			},
 			{
 				Version:         "10.2.20261108-0",
-				URL:             "https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/pre-release/5.1.0-rc.1-el10/rhcos-5.1.0-rc.1-aarch64-live-iso.aarch64.iso",
+				URL:             "https://mirror.openshift.com/pub/openshift-v4/aarch64/dependencies/rhcos/pre-release/5.1.0-rc.2-el10/rhcos-5.1.0-rc.2-aarch64-live-iso.aarch64.iso",
 				OsStream:        "rhel-10",
 				DefaultOsStream: testBoolPtr(true),
 			},
@@ -279,12 +279,12 @@ var testOsImagesByArch = map[string]map[string][]testOsImage{
 		"5.1": {
 			{
 				Version:  "9.8.20261108-0",
-				URL:      "https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/pre-release/5.1.0-rc.1/rhcos-5.1.0-rc.1-s390x-live-iso.s390x.iso",
+				URL:      "https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/pre-release/5.1.0-rc.2/rhcos-5.1.0-rc.2-s390x-live-iso.s390x.iso",
 				OsStream: "rhel-9",
 			},
 			{
 				Version:         "10.2.20261108-0",
-				URL:             "https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/pre-release/5.1.0-rc.1-el10/rhcos-5.1.0-rc.1-s390x-live-iso.s390x.iso",
+				URL:             "https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/pre-release/5.1.0-rc.2-el10/rhcos-5.1.0-rc.2-s390x-live-iso.s390x.iso",
 				OsStream:        "rhel-10",
 				DefaultOsStream: testBoolPtr(true),
 			},
@@ -385,12 +385,12 @@ var testOsImagesByArch = map[string]map[string][]testOsImage{
 		"5.1": {
 			{
 				Version:  "9.8.20261108-0",
-				URL:      "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/pre-release/5.1.0-rc.1/rhcos-5.1.0-rc.1-x86_64-live-iso.x86_64.iso",
+				URL:      "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/pre-release/5.1.0-rc.2/rhcos-5.1.0-rc.2-x86_64-live-iso.x86_64.iso",
 				OsStream: "rhel-9",
 			},
 			{
 				Version:         "10.2.20261108-0",
-				URL:             "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/pre-release/5.1.0-rc.1-el10/rhcos-5.1.0-rc.1-x86_64-live-iso.x86_64.iso",
+				URL:             "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/pre-release/5.1.0-rc.2-el10/rhcos-5.1.0-rc.2-x86_64-live-iso.x86_64.iso",
 				OsStream:        "rhel-10",
 				DefaultOsStream: testBoolPtr(true),
 			},
@@ -453,8 +453,8 @@ var testReleaseImagesByArch = map[string]map[string]testReleaseImage{
 			URL:     "quay.io/openshift-release-dev/ocp-release:5.0.6-aarch64",
 		},
 		"5.1": {
-			Version: "5.1.0-rc.1",
-			URL:     "quay.io/openshift-release-dev/ocp-release:5.1.0-rc.1-aarch64",
+			Version: "5.1.0-rc.2",
+			URL:     "quay.io/openshift-release-dev/ocp-release:5.1.0-rc.2-aarch64",
 		},
 	},
 	"multi": {
@@ -507,8 +507,8 @@ var testReleaseImagesByArch = map[string]map[string]testReleaseImage{
 			URL:     "quay.io/openshift-release-dev/ocp-release:5.0.6-multi",
 		},
 		"5.1": {
-			Version: "5.1.0-rc.1-multi",
-			URL:     "quay.io/openshift-release-dev/ocp-release:5.1.0-rc.1-multi",
+			Version: "5.1.0-rc.2-multi",
+			URL:     "quay.io/openshift-release-dev/ocp-release:5.1.0-rc.2-multi",
 		},
 	},
 	"x86_64": {
@@ -569,8 +569,8 @@ var testReleaseImagesByArch = map[string]map[string]testReleaseImage{
 			URL:     "quay.io/openshift-release-dev/ocp-release:5.0.6-x86_64",
 		},
 		"5.1": {
-			Version: "5.1.0-rc.1",
-			URL:     "quay.io/openshift-release-dev/ocp-release:5.1.0-rc.1-x86_64",
+			Version: "5.1.0-rc.2",
+			URL:     "quay.io/openshift-release-dev/ocp-release:5.1.0-rc.2-x86_64",
 		},
 	},
 }
