@@ -233,12 +233,21 @@ func (r *ClusterDeploymentsReconciler) Reconcile(origCtx context.Context, req ct
 
 	cluster, err := r.Installer.GetClusterByKubeKey(req.NamespacedName)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
+		clusterInstalled := isInstalled(clusterDeployment, clusterInstall)
 		releaseImage, releaseImageErr := r.getReleaseImage(ctx, clusterImageSet, pullSecret)
 		if releaseImageErr != nil {
-			log.WithError(releaseImageErr).Errorf("failed to get release image for cluster %s", clusterDeployment.Name)
-			return r.updateStatus(ctx, log, clusterInstall, clusterDeployment, nil, releaseImageErr)
+			if clusterInstalled {
+				// Installed clusters can proceed without a release image so a
+				// ClusterImageSet that exists but cannot be resolved does not
+				// block Day-2 import in a failure loop.
+				log.WithError(releaseImageErr).Warnf("failed to get release image for installed cluster %s, continuing without it", clusterDeployment.Name)
+				releaseImage = nil
+			} else {
+				log.WithError(releaseImageErr).Errorf("failed to get release image for cluster %s", clusterDeployment.Name)
+				return r.updateStatus(ctx, log, clusterInstall, clusterDeployment, nil, releaseImageErr)
+			}
 		}
-		if !isInstalled(clusterDeployment, clusterInstall) {
+		if !clusterInstalled {
 			return r.createNewCluster(ctx, log, req.NamespacedName, pullSecret, releaseImage, clusterDeployment, clusterInstall, mirrorRegistryConfiguration)
 		}
 
@@ -1715,12 +1724,12 @@ func (r *ClusterDeploymentsReconciler) createNewDay2Cluster(
 }
 
 func (r *ClusterDeploymentsReconciler) ensureClusterImageSetRef(ctx context.Context, log logrus.FieldLogger, clusterDeployment *hivev1.ClusterDeployment, clusterInstall *hiveext.AgentClusterInstall) (*hivev1.ClusterImageSet, error) {
-	if isInstalled(clusterDeployment, clusterInstall) {
-		return nil, nil
-	}
+	clusterInstalled := isInstalled(clusterDeployment, clusterInstall)
 
-	// Make sure that the ImageSetRef is set before continuing
 	if clusterInstall.Spec.ImageSetRef == nil {
+		if clusterInstalled {
+			return nil, nil
+		}
 		return nil, newInputError("ClusterImageSet must be specified in AgentClusterInstall.Spec.ImageSetRef for cluster that is not installed")
 	}
 
@@ -1730,6 +1739,10 @@ func (r *ClusterDeploymentsReconciler) ensureClusterImageSetRef(ctx context.Cont
 		Name:      clusterInstall.Spec.ImageSetRef.Name,
 	}
 	if err := r.Client.Get(ctx, key, clusterImageSet); err != nil {
+		if clusterInstalled {
+			log.WithError(err).Warnf("couldn't get ClusterImageSet %s for installed cluster %s, continuing without it", key.Name, clusterDeployment.Name)
+			return nil, nil
+		}
 		if k8serrors.IsNotFound(err) {
 			return nil, errors.Errorf("ClusterImageSet %s not found. Please ensure the ClusterImageSet exists", key.Name)
 		}
