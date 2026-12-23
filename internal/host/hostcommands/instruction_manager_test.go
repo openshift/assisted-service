@@ -332,6 +332,30 @@ var _ = Describe("instruction_manager", func() {
 		})
 	})
 
+	Context("Day-2 host steps", func() {
+		It("discovering - checks the ignition endpoint together with the inventory", func() {
+			cluster := common.Cluster{Cluster: models.Cluster{
+				ID:            &clusterId,
+				Kind:          swag.String(models.ClusterKindAddHostsCluster),
+				Name:          "example",
+				BaseDNSDomain: "test.com",
+			}}
+			Expect(db.Create(&cluster).Error).ShouldNot(HaveOccurred())
+			Expect(db.Create(&common.InfraEnv{InfraEnv: models.InfraEnv{ID: &infraEnvId}}).Error).ShouldNot(HaveOccurred())
+			host = hostutil.GenerateTestHostAddedToCluster(hostId, infraEnvId, clusterId, models.HostStatusDiscovering)
+			Expect(db.Save(&host).Error).ShouldNot(HaveOccurred())
+
+			stepsReply, stepsErr = instMng.GetNextSteps(ctx, &host)
+			Expect(stepsErr).ShouldNot(HaveOccurred())
+			stepTypes := []models.StepType{}
+			for _, step := range stepsReply.Instructions {
+				stepTypes = append(stepTypes, step.StepType)
+			}
+			Expect(stepTypes).To(ContainElements(models.StepTypeInventory, models.StepTypeAPIVipConnectivityCheck))
+			Expect(stepsReply.NextInstructionSeconds).To(Equal(defaultNextInstructionInSec))
+		})
+	})
+
 	Context("Disable Steps verification", func() {
 		createInstMngWithDisabledSteps := func(steps []models.StepType) *InstructionManager {
 			instructionConfig.DisabledSteps = steps
