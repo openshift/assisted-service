@@ -57,12 +57,22 @@ func (h *kubeAPIVersionsHandler) GetReleaseImage(ctx context.Context, openshiftV
 		return image, err
 	}
 
-	// The image doesn't exist in the cache.
-	// Fetch all the cluster image sets, cache them, then search the cache again
+	if err := h.populateReleaseImageCache(ctx, pullSecret); err != nil {
+		return nil, err
+	}
+
+	return h.getReleaseImageFromCache(openshiftVersion, cpuArchitecture)
+}
+
+// populateReleaseImageCache lists ClusterImageSets and adds any missing release images to the in-memory cache.
+func (h *kubeAPIVersionsHandler) populateReleaseImageCache(ctx context.Context, pullSecret string) error {
+	if h.kubeClient == nil {
+		return nil
+	}
 
 	clusterImageSets := &hivev1.ClusterImageSetList{}
 	if err := h.kubeClient.List(ctx, clusterImageSets); err != nil {
-		return nil, err
+		return err
 	}
 	var wg sync.WaitGroup
 	for _, clusterImageSet := range clusterImageSets.Items {
@@ -92,8 +102,7 @@ func (h *kubeAPIVersionsHandler) GetReleaseImage(ctx context.Context, openshiftV
 		}(clusterImageSet)
 	}
 	wg.Wait()
-
-	return h.getReleaseImageFromCache(openshiftVersion, cpuArchitecture)
+	return nil
 }
 
 // GetReleaseImageByURL retrieves a release image based on its URL.
@@ -188,7 +197,18 @@ func getReleaseImageByVersion(desiredOpenshiftVersion string, releaseImages []*m
 // ValidateReleaseImageForRHCOS validates whether for a specified RHCOS version we have an OCP
 // version that can be used. This functions performs a very weak matching because RHCOS versions
 // are very loosely coupled with the OpenShift versions what allows for a variety of mix&match.
-func (h *kubeAPIVersionsHandler) ValidateReleaseImageForRHCOS(rhcosVersion, cpuArchitecture string) error {
+// If the in-memory cache has no match and a Kubernetes client is available, ClusterImageSets are
+// loaded into the cache once and validation is retried.
+func (h *kubeAPIVersionsHandler) ValidateReleaseImageForRHCOS(ctx context.Context, rhcosVersion, cpuArchitecture, pullSecret string) error {
+	err := validateReleaseImageForRHCOS(h.log, rhcosVersion, cpuArchitecture, h.releaseImages)
+	if err == nil || h.kubeClient == nil {
+		return err
+	}
+
+	if cacheErr := h.populateReleaseImageCache(ctx, pullSecret); cacheErr != nil {
+		return cacheErr
+	}
+
 	return validateReleaseImageForRHCOS(h.log, rhcosVersion, cpuArchitecture, h.releaseImages)
 }
 
