@@ -9269,7 +9269,7 @@ var _ = Describe("infraEnvs", func() {
 			err := db.Create(&cluster).Error
 			Expect(err).ShouldNot(HaveOccurred())
 
-			mockVersions.EXPECT().ValidateReleaseImageForRHCOS(gomock.Any(), gomock.Any()).Return(
+			mockVersions.EXPECT().ValidateReleaseImageForRHCOS(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(
 				errors.Errorf("chocobomb-architecture is a nonsense architecture")).Times(1)
 			mockEvents.EXPECT().SendInfraEnvEvent(ctx, eventstest.NewEventMatcher(
 				eventstest.WithNameMatcher(eventgen.InfraEnvRegistrationFailedEventName))).Times(1)
