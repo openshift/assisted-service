@@ -4,11 +4,11 @@
 package loading
 
 import (
-	"errors"
 	"io/fs"
 	"net/http"
-	"os"
 	"time"
+
+	"github.com/go-openapi/swag/yamlutils"
 )
 
 type (
@@ -21,6 +21,7 @@ type (
 		basicAuthPassword string
 		customHeaders     map[string]string
 		client            *http.Client
+		negotiate         bool // when true, ask for JSON or YAML and trust the Content-Type of the response
 	}
 
 	fileOptions struct {
@@ -31,30 +32,10 @@ type (
 	options struct {
 		httpOptions
 		fileOptions
+
+		yamlOptions []yamlutils.Option
 	}
 )
-
-func (fo fileOptions) ReadFileFunc() func(string) ([]byte, error) {
-	if fo.root != "" {
-		root := fo.root
-
-		return func(name string) ([]byte, error) {
-			r, err := os.OpenRoot(root)
-			if err != nil {
-				return nil, errors.Join(err, ErrLoader)
-			}
-			defer func() { _ = r.Close() }()
-
-			return r.ReadFile(name)
-		}
-	}
-
-	if fo.fs == nil {
-		return os.ReadFile
-	}
-
-	return fo.fs.ReadFile
-}
 
 // WithTimeout sets a timeout for the remote file loader.
 //
@@ -123,10 +104,12 @@ func WithFS(filesystem fs.FS) Option {
 
 // WithRoot confines local file loading to dir.
 //
-// Every requested path is resolved relative to dir, and any path that would escape dir —
-// whether through an absolute path, ".." traversal, or a symlink pointing outside dir — is
-// rejected. This is built on [os.Root] and is therefore resistant to the symlink escapes
-// that a plain [os.DirFS] does not prevent.
+// Every requested path is resolved within dir. A relative path is resolved against dir; an
+// absolute path is rebased onto dir (so a caller that normalizes references to absolute paths,
+// such as github.com/go-openapi/spec, still resolves correctly). Any path that would escape dir
+// — through ".." traversal, an absolute path pointing outside dir, or a symlink pointing outside
+// dir — is rejected. This is built on [os.Root] and is therefore resistant to the symlink
+// escapes that a plain [os.DirFS] does not prevent.
 //
 // WithRoot is the recommended option when loading specs from a location derived from
 // untrusted input. It applies to local loading only and has no effect on remote
@@ -143,12 +126,32 @@ func WithRoot(dir string) Option {
 	}
 }
 
-type readFileFS struct {
-	fs.FS
+// WithYAMLOptions sets how [YAMLDoc] reads a YAML document, for example with [yamlutils.WithStrict].
+//
+// The options add to the ones of an earlier WithYAMLOptions. Other loaders ignore them.
+func WithYAMLOptions(opts ...yamlutils.Option) Option {
+	return func(o *options) {
+		o.yamlOptions = append(o.yamlOptions, opts...)
+	}
 }
 
-func (r readFileFS) ReadFile(name string) ([]byte, error) {
-	return fs.ReadFile(r.FS, name)
+// WithContentNegotiation makes the remote loader negotiate the format of the document with the server.
+//
+// The request then sends an Accept header that asks for JSON first, then YAML (see [AcceptHeader]),
+// unless [WithCustomHeaders] already sets one. The format of the document is taken from the
+// Content-Type header of the response. The file extension of the URL path is only used when the
+// response has no Content-Type, or a generic one such as "text/plain" or "application/octet-stream".
+//
+// This option changes [JSONDoc], [YAMLDoc] and [JSONReader]: they all return JSON, converting
+// the document when it turns out to be YAML, whatever the loader called.
+// When neither the header nor the extension tell the format, each loader falls back on its own
+// format: JSON for [JSONDoc] and [JSONReader], YAML for [YAMLDoc].
+//
+// Without this option, the format comes from the file extension only, and local files always do so.
+func WithContentNegotiation() Option {
+	return func(o *options) {
+		o.negotiate = true
+	}
 }
 
 func optionsWithDefaults(opts []Option) options {

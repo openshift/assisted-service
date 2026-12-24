@@ -2,3 +2,8 @@ secrets.yml
 vendor
 Godeps
 .idea
+*.out
+.mcp.json
+.worktrees
+go.work
+go.work.sum
