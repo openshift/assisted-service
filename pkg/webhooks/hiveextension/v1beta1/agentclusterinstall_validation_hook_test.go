@@ -11,6 +11,7 @@ import (
 	"github.com/openshift/generic-admission-server/pkg/apiserver"
 	hivev1 "github.com/openshift/hive/apis/hive/v1"
 	admissionv1 "k8s.io/api/admission/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -876,6 +877,46 @@ var _ = Describe("ACI web validate", func() {
 			oldSpec: hiveext.AgentClusterInstallSpec{
 				Networking:   hiveext.Networking{UserManagedNetworking: swag.Bool(false)},
 				PlatformType: hiveext.BareMetalPlatformType,
+			},
+			operation:       admissionv1.Update,
+			expectedAllowed: false,
+		},
+		{
+			name: "ACI create with SSHPublicKeySecretRef is allowed",
+			newSpec: hiveext.AgentClusterInstallSpec{
+				SSHPublicKeySecretRef: &corev1.LocalObjectReference{Name: "ssh-key"},
+			},
+			operation:       admissionv1.Create,
+			expectedAllowed: true,
+		},
+		{
+			name: "ACI create with both SSHPublicKey and SSHPublicKeySecretRef is not allowed",
+			newSpec: hiveext.AgentClusterInstallSpec{
+				SSHPublicKey:          "ssh-rsa AAAA",
+				SSHPublicKeySecretRef: &corev1.LocalObjectReference{Name: "ssh-key"},
+			},
+			operation:       admissionv1.Create,
+			expectedAllowed: false,
+		},
+		{
+			name: "ACI update replacing SSHPublicKey with SSHPublicKeySecretRef is allowed",
+			newSpec: hiveext.AgentClusterInstallSpec{
+				SSHPublicKeySecretRef: &corev1.LocalObjectReference{Name: "ssh-key"},
+			},
+			oldSpec: hiveext.AgentClusterInstallSpec{
+				SSHPublicKey: "ssh-rsa AAAA",
+			},
+			operation:       admissionv1.Update,
+			expectedAllowed: true,
+		},
+		{
+			name: "ACI update adding SSHPublicKeySecretRef next to SSHPublicKey is not allowed",
+			newSpec: hiveext.AgentClusterInstallSpec{
+				SSHPublicKey:          "ssh-rsa AAAA",
+				SSHPublicKeySecretRef: &corev1.LocalObjectReference{Name: "ssh-key"},
+			},
+			oldSpec: hiveext.AgentClusterInstallSpec{
+				SSHPublicKey: "ssh-rsa AAAA",
 			},
 			operation:       admissionv1.Update,
 			expectedAllowed: false,

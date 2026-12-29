@@ -3176,6 +3176,130 @@ location = "%s"
 		Expect(infraEnv.Generated).Should(Equal(true))
 	})
 
+	Context("SSH key Secret", func() {
+		secretKey := func(name string) types.NamespacedName {
+			return types.NamespacedName{Namespace: Options.Namespace, Name: name}
+		}
+
+		getSecretPublicKey := func(name string) string {
+			secret := &corev1.Secret{}
+			if err := kubeClient.Get(ctx, secretKey(name), secret); err != nil {
+				return ""
+			}
+			return string(secret.Data["ssh-publickey"])
+		}
+
+		// waitForSecretPublicKey waits for the Secret to exist and returns its public key
+		waitForSecretPublicKey := func(name string) string {
+			Eventually(func() string { return getSecretPublicKey(name) }, "1m", "1s").ShouldNot(BeEmpty())
+			return getSecretPublicKey(name)
+		}
+
+		// Generated Secrets are deleted with their owners, but not right away, so each test uses new
+		// Secret names
+		var discoverySecret, clusterSecret, sharedSecret, userSecret string
+		BeforeEach(func() {
+			suffix := randomNameSuffix()
+			discoverySecret = "discovery-ssh-key-" + suffix
+			clusterSecret = "cluster-ssh-key-" + suffix
+			sharedSecret = "shared-ssh-key-" + suffix
+			userSecret = "user-ssh-key-" + suffix
+		})
+
+		AfterEach(func() {
+			// The Secret created by the user has no owner
+			Expect(k8sclient.IgnoreNotFound(kubeClient.Delete(ctx, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Namespace: Options.Namespace, Name: userSecret},
+			}))).To(Succeed())
+		})
+
+		waitForInfraEnvKey := func(key types.NamespacedName, publicKey string) {
+			Eventually(func() string {
+				return getInfraEnvFromDBByKubeKey(ctx, db, key, waitForReconcileTimeout).SSHAuthorizedKey
+			}, "1m", "1s").Should(Equal(publicKey))
+		}
+
+		waitForClusterKey := func(publicKey string) {
+			clusterKubeName := types.NamespacedName{Namespace: Options.Namespace, Name: clusterDeploymentSpec.ClusterName}
+			Eventually(func() string {
+				return getClusterFromDB(ctx, kubeClient, db, clusterKubeName, waitForReconcileTimeout).SSHPublicKey
+			}, "1m", "1s").Should(Equal(publicKey))
+		}
+
+		deployClusterWithSecretRef := func(name string) types.NamespacedName {
+			aciSpec.SSHPublicKey = ""
+			aciSpec.SSHPublicKeySecretRef = &corev1.LocalObjectReference{Name: name}
+			deployClusterDeploymentCRD(ctx, kubeClient, clusterDeploymentSpec)
+			deployAgentClusterInstallCRD(ctx, kubeClient, aciSpec, clusterDeploymentSpec.ClusterInstallRef.Name)
+			return types.NamespacedName{Namespace: Options.Namespace, Name: clusterDeploymentSpec.ClusterInstallRef.Name}
+		}
+
+		deployInfraEnvWithSecretRef := func(name string) {
+			infraEnvSpec.SSHAuthorizedKey = ""
+			infraEnvSpec.SSHAuthorizedKeySecretRef = &corev1.LocalObjectReference{Name: name}
+			deployInfraEnvCRD(ctx, kubeClient, infraNsName.Name, infraEnvSpec)
+		}
+
+		It("generates a key for an InfraEnv without a cluster and a new one when the Secret is deleted", func() {
+			infraEnvSpec.ClusterRef = nil
+			deployInfraEnvWithSecretRef(discoverySecret)
+			checkInfraEnvCondition(ctx, infraNsName, v1beta1.SSHKeySecretAvailableCondition, "was generated and stored in Secret "+discoverySecret)
+
+			publicKey := waitForSecretPublicKey(discoverySecret)
+			waitForInfraEnvKey(infraNsName, publicKey)
+			Expect(getSecret(ctx, kubeClient, secretKey(discoverySecret)).Type).To(Equal(corev1.SecretTypeSSHAuth))
+
+			deleteSecret(ctx, kubeClient, discoverySecret)
+			Eventually(func() string { return getSecretPublicKey(discoverySecret) }, "1m", "1s").
+				ShouldNot(Or(BeEmpty(), Equal(publicKey)))
+			waitForInfraEnvKey(infraNsName, getSecretPublicKey(discoverySecret))
+		})
+
+		It("gives the InfraEnv and its cluster separate keys when they name different Secrets", func() {
+			installkey := deployClusterWithSecretRef(clusterSecret)
+			deployInfraEnvWithSecretRef(discoverySecret)
+			checkAgentClusterInstallCondition(ctx, installkey, hiveext.ClusterSSHKeySecretAvailableCondition, hiveext.ClusterSSHKeySecretGeneratedReason)
+			checkInfraEnvCondition(ctx, infraNsName, v1beta1.SSHKeySecretAvailableCondition, "was generated and stored in Secret "+discoverySecret)
+
+			clusterKey := waitForSecretPublicKey(clusterSecret)
+			discoveryKey := waitForSecretPublicKey(discoverySecret)
+			Expect(clusterKey).ToNot(Equal(discoveryKey))
+			waitForClusterKey(clusterKey)
+			waitForInfraEnvKey(infraNsName, discoveryKey)
+		})
+
+		It("gives the InfraEnv and its cluster one key, owned by both, when they name the same Secret", func() {
+			installkey := deployClusterWithSecretRef(sharedSecret)
+			checkAgentClusterInstallCondition(ctx, installkey, hiveext.ClusterSSHKeySecretAvailableCondition, hiveext.ClusterSSHKeySecretGeneratedReason)
+			deployInfraEnvWithSecretRef(sharedSecret)
+			checkInfraEnvCondition(ctx, infraNsName, v1beta1.SSHKeySecretAvailableCondition, "was generated and stored in Secret "+sharedSecret)
+
+			publicKey := waitForSecretPublicKey(sharedSecret)
+			waitForClusterKey(publicKey)
+			waitForInfraEnvKey(infraNsName, publicKey)
+			Eventually(func() int {
+				return len(getSecret(ctx, kubeClient, secretKey(sharedSecret)).OwnerReferences)
+			}, "1m", "1s").Should(Equal(2))
+		})
+
+		It("follows a Secret created by the user", func() {
+			deploySecret(ctx, kubeClient, userSecret, map[string]string{"ssh-publickey": utils_test.SshPublicKey})
+			installkey := deployClusterWithSecretRef(userSecret)
+			checkAgentClusterInstallCondition(ctx, installkey, hiveext.ClusterSSHKeySecretAvailableCondition, hiveext.ClusterSSHKeySecretFoundReason)
+			waitForClusterKey(utils_test.SshPublicKey)
+			Expect(getSecret(ctx, kubeClient, secretKey(userSecret)).OwnerReferences).To(BeEmpty())
+
+			newKey, _, err := gencrypto.SSHKeyPair()
+			Expect(err).ToNot(HaveOccurred())
+			Eventually(func() error {
+				secret := getSecret(ctx, kubeClient, secretKey(userSecret))
+				secret.Data["ssh-publickey"] = []byte(newKey)
+				return kubeClient.Update(ctx, secret)
+			}, "30s", "1s").Should(Succeed())
+			waitForClusterKey(newKey)
+		})
+	})
+
 	It("deploy infraEnv in default namespace before clusterDeployment", func() {
 		// Deploy Pull Secret in default namespace
 		data := map[string]string{corev1.DockerConfigJsonKey: pullSecret}

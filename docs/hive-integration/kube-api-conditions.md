@@ -4,7 +4,7 @@ Conditions provide a standard mechanism for higher-level status reporting from a
 
 ## AgentClusterInstall Conditions
 
-AgentClusterInstall supported condition types are: `SpecSynced`, `RequirementsMet`, `Completed`, `Failed`, `LastInstallationPreparationFailed`, `Stopped` and `Validated`.
+AgentClusterInstall supported condition types are: `SpecSynced`, `RequirementsMet`, `Completed`, `Failed`, `LastInstallationPreparationFailed`, `Stopped`, `Validated` and `SSHKeySecretAvailable`.
 
 |Type|Status|Reason|Message|Description|
 |----|----|-----|-------------------|-------------------|
@@ -38,6 +38,11 @@ AgentClusterInstall supported condition types are: `SpecSynced`, `RequirementsMe
 |Stopped|True|InstallationCancelled|The installation has stopped because it was cancelled|if the cluster status is "cancelled"|
 |Stopped|True|InstallationCompleted|The installation has stopped because it completed successfully|if the cluster status is "installed"|
 |Stopped|False|InstallationNotStopped|The installation is waiting to start or in progress|If the cluster status is not "error", "cancelled" or "installed|
+||||||
+|SSHKeySecretAvailable|True|SecretGenerated|The SSH keypair was generated and stored in Secret `<name>`|If `spec.sshPublicKeySecretRef` names a Secret that the controller generated. After the installation starts, the "key in use" ending of SecretNotFound is added|
+|SSHKeySecretAvailable|True|SecretFound|The SSH public key was read from Secret `<name>`|If `spec.sshPublicKeySecretRef` names a Secret created by the user. After the installation starts, the "key in use" ending of SecretNotFound is added|
+|SSHKeySecretAvailable|False|SecretNotFound|Secret `<name>` does not exist. "key in use"|If the Secret does not exist after the installation started, so no keypair is generated. "key in use" is "The cluster hosts keep the SSH key used at installation", or "The installation started, so the cluster SSH key is not changed" if the cluster has no SSH key, for example an imported cluster|
+|SSHKeySecretAvailable|False|SecretInvalid|Secret `<name>` has no SSH public key in ssh-publickey. "key in use"|If `ssh-publickey` is missing, or has an invalid key ("has an invalid SSH public key in ssh-publickey"). Before the installation starts, "key in use" is "The cluster keeps its current SSH key", or "The cluster has no SSH key" if the cluster has none. After it starts, it is as for SecretNotFound|
 
 Here an example of AgentClusterInstall conditions:
 
@@ -158,12 +163,16 @@ Status:
 
 ## InfraEnv Conditions
 
-The InfraEnv condition type supported is: `ImageCreated`
+InfraEnv supported condition types are: `ImageCreated` and `SSHKeySecretAvailable`.
 
 |Type|Status|Reason|Message|Description|
 |----|----|-----|-------------------|-------------------|
 |ImageCreated|True|ImageCreated|Image has been created|If the ISO image was successfully created|
 |ImageCreated|False|ImageCreationError|Failed to create image: "error message"|If the ISO image was not successfully created|
+||||||
+|SSHKeySecretAvailable|True|SecretGenerated|The SSH keypair was generated and stored in Secret `<name>`|If `spec.sshAuthorizedKeySecretRef` names a Secret that the controller generated|
+|SSHKeySecretAvailable|True|SecretFound|The SSH public key was read from Secret `<name>`|If `spec.sshAuthorizedKeySecretRef` names a Secret created by the user|
+|SSHKeySecretAvailable|False|SecretInvalid|Secret `<name>` has no SSH public key in ssh-publickey. "key in use"|If `ssh-publickey` is missing, or has an invalid key ("has an invalid SSH public key in ssh-publickey"). "key in use" is "The discovery image keeps its current SSH key", or "The discovery image has no SSH key" if the InfraEnv has none|
 
 Here an example of InfraEnv conditions:
 

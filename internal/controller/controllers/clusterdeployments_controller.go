@@ -25,6 +25,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -1110,8 +1111,10 @@ func (r *ClusterDeploymentsReconciler) updateIfNeeded(
 		return cluster, errors.Wrap(err, "failed to update network params")
 	}
 	update = swag.BoolValue(shouldUpdateNetworkParams) || update
-	// Trim key before comparing as done in RegisterClusterInternal
-	sshPublicKey := strings.TrimSpace(clusterInstall.Spec.SSHPublicKey)
+	sshPublicKey, err := r.getSSHPublicKey(ctx, log, clusterInstall, cluster)
+	if err != nil {
+		return cluster, err
+	}
 	updateString(sshPublicKey, cluster.SSHPublicKey, &params.SSHPublicKey)
 	updateString(clusterInstall.Spec.OSStream, cluster.OsStream, &params.OsStream)
 
@@ -1210,6 +1213,75 @@ func (r *ClusterDeploymentsReconciler) updateIfNeeded(
 	log.Infof("Updated clusterDeployment %s/%s", clusterDeployment.Namespace, clusterDeployment.Name)
 
 	return clusterAfterUpdate, nil
+}
+
+// getSSHPublicKey returns the SSH public key for the hosts of cluster, which is nil before the cluster
+// is registered. When SSHPublicKeySecretRef is set, the key comes from that Secret, and the result is
+// reported in the SSHKeySecretAvailable condition. After the installation started, the hosts keep the
+// key the cluster has, so no key is generated and changes to the Secret are not followed.
+func (r *ClusterDeploymentsReconciler) getSSHPublicKey(ctx context.Context, log logrus.FieldLogger,
+	clusterInstall *hiveext.AgentClusterInstall, cluster *common.Cluster) (string, error) {
+	if clusterInstall.Spec.SSHPublicKeySecretRef == nil {
+		removeClusterCondition(&clusterInstall.Status.Conditions, hiveext.ClusterSSHKeySecretAvailableCondition)
+		// Trim key before comparing as done in RegisterClusterInternal
+		return strings.TrimSpace(clusterInstall.Spec.SSHPublicKey), nil
+	}
+
+	var currentKey string
+	var started bool
+	if cluster != nil {
+		currentKey = cluster.SSHPublicKey
+		started = installationStarted(cluster)
+	}
+	result, err := getSSHKeyFromSecret(ctx, log, r.Client, r.APIReader, clusterInstall, clusterInstall.Spec.SSHPublicKeySecretRef.Name, !started)
+	if err != nil {
+		return "", errors.Wrap(err, "failed to get the SSH key from SSHPublicKeySecretRef")
+	}
+
+	condition := hivev1.ClusterInstallCondition{
+		Type:    hiveext.ClusterSSHKeySecretAvailableCondition,
+		Status:  corev1.ConditionTrue,
+		Message: result.message,
+	}
+	sshPublicKey := result.publicKey
+	switch {
+	case result.missing:
+		condition.Status = corev1.ConditionFalse
+		condition.Reason = hiveext.ClusterSSHKeySecretNotFoundReason
+	case sshPublicKey == "":
+		condition.Status = corev1.ConditionFalse
+		condition.Reason = hiveext.ClusterSSHKeySecretInvalidReason
+	case result.generated:
+		condition.Reason = hiveext.ClusterSSHKeySecretGeneratedReason
+	default:
+		condition.Reason = hiveext.ClusterSSHKeySecretFoundReason
+	}
+	switch {
+	case started:
+		sshPublicKey = currentKey
+		if currentKey == "" {
+			// Imported clusters have no key in the service
+			condition.Message += ". The installation started, so the cluster SSH key is not changed"
+		} else {
+			condition.Message += ". The cluster hosts keep the SSH key used at installation"
+		}
+	case sshPublicKey == "" && currentKey == "":
+		condition.Message += ". The cluster has no SSH key"
+	case sshPublicKey == "":
+		sshPublicKey = currentKey
+		condition.Message += ". The cluster keeps its current SSH key"
+	}
+	setClusterCondition(&clusterInstall.Status.Conditions, condition)
+	return sshPublicKey, nil
+}
+
+// installationStarted returns whether the hosts of the cluster may already have its SSH key.
+// Installed and imported clusters count as started. The statuses before the installation are the
+// ones in which VerifyClusterUpdatability allows a day 1 cluster to be updated.
+func installationStarted(cluster *common.Cluster) bool {
+	return common.IsDay2Cluster(cluster) || !funk.ContainsString(
+		[]string{models.ClusterStatusPendingForInput, models.ClusterStatusInsufficient, models.ClusterStatusReady},
+		swag.StringValue(cluster.Status))
 }
 
 func selectClusterNetworkType(params *models.V2ClusterUpdateParams, cluster *common.Cluster) (*string, error) {
@@ -1665,6 +1737,11 @@ func (r *ClusterDeploymentsReconciler) createNewCluster(
 	}
 
 	clusterParams := CreateClusterParams(clusterDeployment, clusterInstall, pullSecret, releaseImage, ignitionEndpoint, nil)
+	clusterParams.SSHPublicKey, err = r.getSSHPublicKey(ctx, log, clusterInstall, nil)
+	if err != nil {
+		log.WithError(err).Errorf("failed to get the SSH public key for cluster %s", clusterDeployment.Name)
+		return r.updateStatus(ctx, log, clusterInstall, clusterDeployment, nil, err)
+	}
 
 	c, err := r.Installer.RegisterClusterInternal(ctx, &key, mirrorRegistryConfiguration, installer.V2RegisterClusterParams{
 		NewClusterParams: clusterParams,
@@ -1941,6 +2018,20 @@ func (r *ClusterDeploymentsReconciler) SetupWithManager(mgr ctrl.Manager) error 
 				reply = append(reply, reconcile.Request{NamespacedName: types.NamespacedName{
 					Namespace: clusterDeployment.Namespace,
 					Name:      clusterDeployment.Name,
+				}})
+			}
+		}
+
+		// SSHPublicKeySecretRef is a LocalObjectReference as well
+		clusterInstalls := &hiveext.AgentClusterInstallList{}
+		if err := r.List(ctx, clusterInstalls, &client.ListOptions{Namespace: a.GetNamespace()}); err != nil {
+			return reply
+		}
+		for _, clusterInstall := range clusterInstalls.Items {
+			if clusterInstall.Spec.SSHPublicKeySecretRef != nil && clusterInstall.Spec.SSHPublicKeySecretRef.Name == a.GetName() {
+				reply = append(reply, reconcile.Request{NamespacedName: types.NamespacedName{
+					Namespace: clusterInstall.Namespace,
+					Name:      clusterInstall.Spec.ClusterDeploymentRef.Name,
 				}})
 			}
 		}
@@ -2617,6 +2708,12 @@ func isConditionEqual(existingCond hivev1.ClusterInstallCondition, newCondition 
 			existingCond.Message == newCondition.Message
 	}
 	return false
+}
+
+func removeClusterCondition(conditions *[]hivev1.ClusterInstallCondition, conditionType hivev1.ClusterInstallConditionType) {
+	*conditions = slices.DeleteFunc(*conditions, func(c hivev1.ClusterInstallCondition) bool {
+		return c.Type == conditionType
+	})
 }
 
 // FindStatusCondition finds the conditionType in conditions.

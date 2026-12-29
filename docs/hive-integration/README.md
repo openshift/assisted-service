@@ -331,6 +331,40 @@ metadata:
 ...
 ```
 
+### Generating SSH keys
+
+Instead of setting the SSH public key in an InfraEnv's `spec.sshAuthorizedKey` or an AgentClusterInstall's `spec.sshPublicKey`,
+name a Secret in the same namespace in `spec.sshAuthorizedKeySecretRef` or `spec.sshPublicKeySecretRef`. A key field and its
+Secret reference can't be set together.
+
+```yaml
+apiVersion: extensions.hive.openshift.io/v1beta1
+kind: AgentClusterInstall
+metadata:
+  name: test-cluster-aci
+  namespace: mynamespace
+spec:
+  sshPublicKeySecretRef:
+    name: test-cluster-ssh-key
+...
+```
+
+If the Secret does not exist, an ECDSA P-256 keypair is generated and stored in a new `kubernetes.io/ssh-auth` Secret, with the
+private key in `ssh-privatekey` and the public key in `ssh-publickey`. The generated Secret is owned by the objects that use it and
+is deleted with the last of them. If the Secret exists, the public key in its `ssh-publickey` is used. Only that entry is read, so a
+Secret you create needs no private key.
+
+An InfraEnv follows its Secret at any time: a changed key reaches the discovery image as an edit of `sshAuthorizedKey` does. An
+AgentClusterInstall follows its Secret until the installation starts. After that, the cluster hosts keep the key used at installation,
+and no key is generated.
+
+The InfraEnv and the AgentClusterInstall use the same key only if both name the same Secret. Deleting a Secret deletes its private
+key. An InfraEnv, or an AgentClusterInstall before the installation starts, then generates a new keypair. Installed hosts keep the
+old key. Keep a copy of a private key you still need.
+
+The `SSHKeySecretAvailable` condition of the InfraEnv and the AgentClusterInstall shows whether a valid key was read from the Secret
+and, if not, why and which key the hosts use.
+
 ### Ignoring cluster and host validations
 
 The Assisted Service runs a set of validations on clusters and hosts before allowing installation to proceed.

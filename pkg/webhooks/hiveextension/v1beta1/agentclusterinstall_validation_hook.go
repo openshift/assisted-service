@@ -167,6 +167,18 @@ func (a *AgentClusterInstallValidatingAdmissionHook) validateCreate(admissionSpe
 	// Add the new data to the contextLogger
 	contextLogger.Data["object.Name"] = newObject.Name
 
+	if isSSHPublicKeySetWithSecretRef(newObject) {
+		message := "Spec.SSHPublicKey and Spec.SSHPublicKeySecretRef can't be set together."
+		contextLogger.Errorf("Failed validation: %v", message)
+		return &admissionv1.AdmissionResponse{
+			Allowed: false,
+			Result: &metav1.Status{
+				Status: metav1.StatusFailure, Code: http.StatusBadRequest, Reason: metav1.StatusReasonBadRequest,
+				Message: message,
+			},
+		}
+	}
+
 	// verify that UserNetworkManagement is not set to false with SNO.
 	// if the user leave this field empty it is fine because the AI knows
 	// what to set as default
@@ -233,6 +245,18 @@ func (a *AgentClusterInstallValidatingAdmissionHook) validateUpdate(admissionSpe
 			Result: &metav1.Status{
 				Status: metav1.StatusFailure, Code: http.StatusBadRequest, Reason: metav1.StatusReasonBadRequest,
 				Message: err.Error(),
+			},
+		}
+	}
+
+	if isSSHPublicKeySetWithSecretRef(newObject) {
+		message := "Spec.SSHPublicKey and Spec.SSHPublicKeySecretRef can't be set together."
+		contextLogger.Errorf("Failed validation: %v", message)
+		return &admissionv1.AdmissionResponse{
+			Allowed: false,
+			Result: &metav1.Status{
+				Status: metav1.StatusFailure, Code: http.StatusBadRequest, Reason: metav1.StatusReasonBadRequest,
+				Message: message,
 			},
 		}
 	}
@@ -353,6 +377,10 @@ func areImageSetRefsEqual(imageSetRef1 *hivev1.ClusterImageSetReference, imageSe
 	} else {
 		return false
 	}
+}
+
+func isSSHPublicKeySetWithSecretRef(newObject *hiveext.AgentClusterInstall) bool {
+	return newObject.Spec.SSHPublicKey != "" && newObject.Spec.SSHPublicKeySecretRef != nil
 }
 
 func isUserManagedNetworkingSetToFalseWithSNO(newObject *hiveext.AgentClusterInstall) bool {

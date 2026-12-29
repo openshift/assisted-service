@@ -804,6 +804,33 @@ var _ = Describe("cluster reconcile", func() {
 				validateCreation(cluster)
 			})
 
+			It("create new cluster with an SSH key generated into the referenced Secret", func() {
+				var registeredKey string
+				mockInstallerInternal.EXPECT().RegisterClusterInternal(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+					Do(func(arg1, arg2, arg3 interface{}, params installer.V2RegisterClusterParams) {
+						registeredKey = params.NewClusterParams.SSHPublicKey
+					}).Return(clusterReply, nil)
+				mockVersions.EXPECT().GetReleaseImageByURL(gomock.Any(), gomock.Any(), gomock.Any()).Return(releaseImage, nil)
+				mockInstallerInternal.EXPECT().HostWithCollectedLogsExists(gomock.Any()).Return(false, nil)
+
+				cluster := newClusterDeployment(clusterName, testNamespace, defaultClusterSpec)
+				Expect(c.Create(ctx, cluster)).ShouldNot(HaveOccurred())
+				defaultAgentClusterInstallSpec.SSHPublicKey = ""
+				defaultAgentClusterInstallSpec.SSHPublicKeySecretRef = &corev1.LocalObjectReference{Name: "cluster-ssh-key"}
+				aci := newAgentClusterInstall(agentClusterInstallName, testNamespace, defaultAgentClusterInstallSpec, cluster)
+				Expect(c.Create(ctx, aci)).ShouldNot(HaveOccurred())
+				validateCreation(cluster)
+
+				secret := &corev1.Secret{}
+				Expect(c.Get(ctx, types.NamespacedName{Namespace: testNamespace, Name: "cluster-ssh-key"}, secret)).To(Succeed())
+				Expect(registeredKey).ToNot(BeEmpty())
+				Expect(registeredKey).To(Equal(string(secret.Data[sshPublicKeySecretKey])))
+				condition := FindStatusCondition(getTestClusterInstall().Status.Conditions, hiveext.ClusterSSHKeySecretAvailableCondition)
+				Expect(condition).ToNot(BeNil())
+				Expect(condition.Status).To(Equal(corev1.ConditionTrue))
+				Expect(condition.Reason).To(Equal(hiveext.ClusterSSHKeySecretGeneratedReason))
+			})
+
 			It("create new cluster with IgnitionEndpoint CaCertificate", func() {
 				mockMirrorRegistries.EXPECT().IsMirrorRegistriesConfigured().AnyTimes().Return(false)
 				mockInstallerInternal.EXPECT().RegisterClusterInternal(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
@@ -3727,6 +3754,223 @@ var _ = Describe("cluster reconcile", func() {
 
 			aci = getTestClusterInstall()
 			Expect(FindStatusCondition(aci.Status.Conditions, hiveext.ClusterSpecSyncedCondition).Reason).To(Equal(hiveext.ClusterSyncedOkReason))
+		})
+
+		It("update cluster with the SSH key from the referenced Secret before the installation starts", func() {
+			newKey, _, err := gencrypto.SSHKeyPair()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(c.Create(ctx, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "cluster-ssh-key", Namespace: testNamespace},
+				Data:       map[string][]byte{sshPublicKeySecretKey: []byte(newKey)},
+			})).To(Succeed())
+			mockInstallerInternal.EXPECT().GetClusterByKubeKey(gomock.Any()).Return(getDefaultTestCluster(), nil)
+			mockInstallerInternal.EXPECT().ValidatePullSecret(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+			mockInstallerInternal.EXPECT().HostWithCollectedLogsExists(gomock.Any()).Return(false, nil)
+			mockInstallerInternal.EXPECT().UpdateClusterNonInteractive(gomock.Any(), gomock.Any(), gomock.Any()).
+				Do(func(ctx context.Context, param installer.V2UpdateClusterParams, mirrorRegistryConfiguration *common.MirrorRegistryConfiguration) {
+					Expect(swag.StringValue(param.ClusterUpdateParams.SSHPublicKey)).To(Equal(newKey))
+				}).Return(getDefaultTestCluster(), nil)
+
+			aci.Spec.SSHPublicKey = ""
+			aci.Spec.SSHPublicKeySecretRef = &corev1.LocalObjectReference{Name: "cluster-ssh-key"}
+			Expect(c.Update(ctx, aci)).Should(BeNil())
+			result, err := cr.Reconcile(ctx, newClusterDeploymentRequest(cluster))
+			Expect(err).To(BeNil())
+			Expect(result).To(Equal(ctrl.Result{}))
+
+			condition := FindStatusCondition(getTestClusterInstall().Status.Conditions, hiveext.ClusterSSHKeySecretAvailableCondition)
+			Expect(condition).ToNot(BeNil())
+			Expect(condition.Status).To(Equal(corev1.ConditionTrue))
+			Expect(condition.Reason).To(Equal(hiveext.ClusterSSHKeySecretFoundReason))
+		})
+
+		It("update cluster with a generated SSH key when the referenced Secret does not exist before the installation starts", func() {
+			var updatedKey string
+			mockInstallerInternal.EXPECT().GetClusterByKubeKey(gomock.Any()).Return(getDefaultTestCluster(), nil)
+			mockInstallerInternal.EXPECT().ValidatePullSecret(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+			mockInstallerInternal.EXPECT().HostWithCollectedLogsExists(gomock.Any()).Return(false, nil)
+			mockInstallerInternal.EXPECT().UpdateClusterNonInteractive(gomock.Any(), gomock.Any(), gomock.Any()).
+				Do(func(ctx context.Context, param installer.V2UpdateClusterParams, mirrorRegistryConfiguration *common.MirrorRegistryConfiguration) {
+					updatedKey = swag.StringValue(param.ClusterUpdateParams.SSHPublicKey)
+				}).Return(getDefaultTestCluster(), nil)
+
+			aci.Spec.SSHPublicKey = ""
+			aci.Spec.SSHPublicKeySecretRef = &corev1.LocalObjectReference{Name: "cluster-ssh-key"}
+			Expect(c.Update(ctx, aci)).Should(BeNil())
+			result, err := cr.Reconcile(ctx, newClusterDeploymentRequest(cluster))
+			Expect(err).To(BeNil())
+			Expect(result).To(Equal(ctrl.Result{}))
+
+			secret := &corev1.Secret{}
+			Expect(c.Get(ctx, types.NamespacedName{Namespace: testNamespace, Name: "cluster-ssh-key"}, secret)).To(Succeed())
+			Expect(updatedKey).ToNot(BeEmpty())
+			Expect(updatedKey).To(Equal(string(secret.Data[sshPublicKeySecretKey])))
+			condition := FindStatusCondition(getTestClusterInstall().Status.Conditions, hiveext.ClusterSSHKeySecretAvailableCondition)
+			Expect(condition).ToNot(BeNil())
+			Expect(condition.Status).To(Equal(corev1.ConditionTrue))
+			Expect(condition.Reason).To(Equal(hiveext.ClusterSSHKeySecretGeneratedReason))
+		})
+
+		Context("SSH key Secret after the installation started", func() {
+			const installKey = "ssh-rsa install-key"
+
+			BeforeEach(func() {
+				aci.Spec.SSHPublicKey = ""
+				aci.Spec.SSHPublicKeySecretRef = &corev1.LocalObjectReference{Name: "cluster-ssh-key"}
+			})
+
+			startedCluster := func(status, kind, currentKey string) *common.Cluster {
+				backEndCluster := getDefaultTestCluster()
+				backEndCluster.Status = swag.String(status)
+				backEndCluster.Kind = swag.String(kind)
+				backEndCluster.SSHPublicKey = currentKey
+				return backEndCluster
+			}
+
+			DescribeTable("keeps the current key and generates no Secret",
+				func(status, kind, currentKey, message string) {
+					sshPublicKey, err := cr.getSSHPublicKey(ctx, common.GetTestLog(), aci, startedCluster(status, kind, currentKey))
+					Expect(err).ToNot(HaveOccurred())
+					Expect(sshPublicKey).To(Equal(currentKey))
+
+					Expect(k8serrors.IsNotFound(c.Get(ctx, types.NamespacedName{Namespace: testNamespace, Name: "cluster-ssh-key"}, &corev1.Secret{}))).To(BeTrue())
+					condition := FindStatusCondition(aci.Status.Conditions, hiveext.ClusterSSHKeySecretAvailableCondition)
+					Expect(condition).ToNot(BeNil())
+					Expect(condition.Status).To(Equal(corev1.ConditionFalse))
+					Expect(condition.Reason).To(Equal(hiveext.ClusterSSHKeySecretNotFoundReason))
+					Expect(condition.Message).To(ContainSubstring(message))
+				},
+				Entry("preparing for installation", models.ClusterStatusPreparingForInstallation, models.ClusterKindCluster, installKey, "keep the SSH key used at installation"),
+				Entry("installing", models.ClusterStatusInstalling, models.ClusterKindCluster, installKey, "keep the SSH key used at installation"),
+				Entry("installed", models.ClusterStatusInstalled, models.ClusterKindCluster, installKey, "keep the SSH key used at installation"),
+				Entry("installing pending user action", models.ClusterStatusInstallingPendingUserAction, models.ClusterKindCluster, installKey, "keep the SSH key used at installation"),
+				Entry("error", models.ClusterStatusError, models.ClusterKindCluster, installKey, "keep the SSH key used at installation"),
+				Entry("cancelled", models.ClusterStatusCancelled, models.ClusterKindCluster, installKey, "keep the SSH key used at installation"),
+				Entry("day 2", models.ClusterStatusAddingHosts, models.ClusterKindAddHostsCluster, installKey, "keep the SSH key used at installation"),
+				Entry("installing without a key", models.ClusterStatusInstalling, models.ClusterKindCluster, "", "the cluster SSH key is not changed"),
+				Entry("imported without a key", models.ClusterStatusAddingHosts, models.ClusterKindAddHostsCluster, "", "the cluster SSH key is not changed"),
+			)
+
+			It("does not follow a changed Secret", func() {
+				newKey, _, err := gencrypto.SSHKeyPair()
+				Expect(err).ToNot(HaveOccurred())
+				Expect(c.Create(ctx, &corev1.Secret{
+					ObjectMeta: metav1.ObjectMeta{Name: "cluster-ssh-key", Namespace: testNamespace},
+					Data:       map[string][]byte{sshPublicKeySecretKey: []byte(newKey)},
+				})).To(Succeed())
+
+				sshPublicKey, err := cr.getSSHPublicKey(ctx, common.GetTestLog(), aci, startedCluster(models.ClusterStatusInstalled, models.ClusterKindCluster, installKey))
+				Expect(err).ToNot(HaveOccurred())
+				Expect(sshPublicKey).To(Equal(installKey))
+
+				condition := FindStatusCondition(aci.Status.Conditions, hiveext.ClusterSSHKeySecretAvailableCondition)
+				Expect(condition).ToNot(BeNil())
+				Expect(condition.Status).To(Equal(corev1.ConditionTrue))
+				Expect(condition.Reason).To(Equal(hiveext.ClusterSSHKeySecretFoundReason))
+				Expect(condition.Message).To(ContainSubstring("keep the SSH key used at installation"))
+			})
+
+			It("reports an invalid Secret and keeps the key used at installation", func() {
+				Expect(c.Create(ctx, &corev1.Secret{
+					ObjectMeta: metav1.ObjectMeta{Name: "cluster-ssh-key", Namespace: testNamespace},
+					Data:       map[string][]byte{sshPublicKeySecretKey: []byte("not-a-key")},
+				})).To(Succeed())
+
+				sshPublicKey, err := cr.getSSHPublicKey(ctx, common.GetTestLog(), aci, startedCluster(models.ClusterStatusInstalled, models.ClusterKindCluster, installKey))
+				Expect(err).ToNot(HaveOccurred())
+				Expect(sshPublicKey).To(Equal(installKey))
+
+				condition := FindStatusCondition(aci.Status.Conditions, hiveext.ClusterSSHKeySecretAvailableCondition)
+				Expect(condition).ToNot(BeNil())
+				Expect(condition.Status).To(Equal(corev1.ConditionFalse))
+				Expect(condition.Reason).To(Equal(hiveext.ClusterSSHKeySecretInvalidReason))
+				Expect(condition.Message).To(ContainSubstring("keep the SSH key used at installation"))
+			})
+
+			It("does not set the key of a cluster installed without one when the Secret is valid", func() {
+				newKey, _, err := gencrypto.SSHKeyPair()
+				Expect(err).ToNot(HaveOccurred())
+				Expect(c.Create(ctx, &corev1.Secret{
+					ObjectMeta: metav1.ObjectMeta{Name: "cluster-ssh-key", Namespace: testNamespace},
+					Data:       map[string][]byte{sshPublicKeySecretKey: []byte(newKey)},
+				})).To(Succeed())
+
+				sshPublicKey, err := cr.getSSHPublicKey(ctx, common.GetTestLog(), aci, startedCluster(models.ClusterStatusInstalled, models.ClusterKindCluster, ""))
+				Expect(err).ToNot(HaveOccurred())
+				Expect(sshPublicKey).To(BeEmpty())
+
+				condition := FindStatusCondition(aci.Status.Conditions, hiveext.ClusterSSHKeySecretAvailableCondition)
+				Expect(condition).ToNot(BeNil())
+				Expect(condition.Status).To(Equal(corev1.ConditionTrue))
+				Expect(condition.Reason).To(Equal(hiveext.ClusterSSHKeySecretFoundReason))
+				Expect(condition.Message).To(ContainSubstring("the cluster SSH key is not changed"))
+			})
+		})
+
+		Context("SSH key Secret before the installation started", func() {
+			BeforeEach(func() {
+				aci.Spec.SSHPublicKey = ""
+				aci.Spec.SSHPublicKeySecretRef = &corev1.LocalObjectReference{Name: "cluster-ssh-key"}
+			})
+
+			DescribeTable("keeps the current key when the Secret is invalid",
+				func(currentKey, message string) {
+					Expect(c.Create(ctx, &corev1.Secret{
+						ObjectMeta: metav1.ObjectMeta{Name: "cluster-ssh-key", Namespace: testNamespace},
+						Data:       map[string][]byte{sshPublicKeySecretKey: []byte("not a key")},
+					})).To(Succeed())
+					backEndCluster := getDefaultTestCluster()
+					backEndCluster.SSHPublicKey = currentKey
+
+					sshPublicKey, err := cr.getSSHPublicKey(ctx, common.GetTestLog(), aci, backEndCluster)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(sshPublicKey).To(Equal(currentKey))
+
+					condition := FindStatusCondition(aci.Status.Conditions, hiveext.ClusterSSHKeySecretAvailableCondition)
+					Expect(condition).ToNot(BeNil())
+					Expect(condition.Status).To(Equal(corev1.ConditionFalse))
+					Expect(condition.Reason).To(Equal(hiveext.ClusterSSHKeySecretInvalidReason))
+					Expect(condition.Message).To(ContainSubstring(message))
+				},
+				Entry("with a current key", "ssh-rsa current", "keeps its current SSH key"),
+				Entry("without a current key", "", "has no SSH key"),
+			)
+
+			DescribeTable("follows the Secret",
+				func(status string) {
+					backEndCluster := getDefaultTestCluster()
+					backEndCluster.Status = swag.String(status)
+					backEndCluster.SSHPublicKey = "ssh-rsa current"
+
+					sshPublicKey, err := cr.getSSHPublicKey(ctx, common.GetTestLog(), aci, backEndCluster)
+					Expect(err).ToNot(HaveOccurred())
+
+					secret := &corev1.Secret{}
+					Expect(c.Get(ctx, types.NamespacedName{Namespace: testNamespace, Name: "cluster-ssh-key"}, secret)).To(Succeed())
+					Expect(sshPublicKey).To(Equal(string(secret.Data[sshPublicKeySecretKey])))
+					condition := FindStatusCondition(aci.Status.Conditions, hiveext.ClusterSSHKeySecretAvailableCondition)
+					Expect(condition).ToNot(BeNil())
+					Expect(condition.Reason).To(Equal(hiveext.ClusterSSHKeySecretGeneratedReason))
+				},
+				Entry("pending for input", models.ClusterStatusPendingForInput),
+				Entry("insufficient", models.ClusterStatusInsufficient),
+				Entry("ready", models.ClusterStatusReady),
+			)
+
+			It("removes the condition when the Secret reference is removed", func() {
+				setClusterCondition(&aci.Status.Conditions, hivev1.ClusterInstallCondition{
+					Type:   hiveext.ClusterSSHKeySecretAvailableCondition,
+					Status: corev1.ConditionTrue,
+					Reason: hiveext.ClusterSSHKeySecretFoundReason,
+				})
+				aci.Spec.SSHPublicKeySecretRef = nil
+				aci.Spec.SSHPublicKey = " ssh-rsa spec "
+
+				sshPublicKey, err := cr.getSSHPublicKey(ctx, common.GetTestLog(), aci, getDefaultTestCluster())
+				Expect(err).ToNot(HaveOccurred())
+				Expect(sshPublicKey).To(Equal("ssh-rsa spec"))
+				Expect(FindStatusCondition(aci.Status.Conditions, hiveext.ClusterSSHKeySecretAvailableCondition)).To(BeNil())
+			})
 		})
 
 		It("update disk encryption configuration", func() {
