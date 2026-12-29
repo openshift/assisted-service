@@ -988,6 +988,120 @@ var _ = Describe("infraEnv reconcile", func() {
 		)
 	})
 
+	Context("SSH key Secret", func() {
+		const sshKeySecretName = "discovery-ssh-key"
+		var kubeInfraEnv *aiv1beta1.InfraEnv
+
+		BeforeEach(func() {
+			kubeInfraEnv = newInfraEnvImage("myInfraEnv", testNamespace, aiv1beta1.InfraEnvSpec{
+				PullSecretRef:             &corev1.LocalObjectReference{Name: "pull-secret"},
+				SSHAuthorizedKeySecretRef: &corev1.LocalObjectReference{Name: sshKeySecretName},
+			})
+			Expect(c.Create(ctx, kubeInfraEnv)).To(Succeed())
+		})
+
+		getSSHKeyCondition := func() *conditionsv1.Condition {
+			infraEnv := &aiv1beta1.InfraEnv{}
+			Expect(c.Get(ctx, client.ObjectKeyFromObject(kubeInfraEnv), infraEnv)).To(Succeed())
+			return conditionsv1.FindStatusCondition(infraEnv.Status.Conditions, aiv1beta1.SSHKeySecretAvailableCondition)
+		}
+
+		getSSHKeySecret := func() *corev1.Secret {
+			secret := &corev1.Secret{}
+			Expect(c.Get(ctx, types.NamespacedName{Namespace: testNamespace, Name: sshKeySecretName}, secret)).To(Succeed())
+			return secret
+		}
+
+		expectUpdate := func(dbInfraEnv *common.InfraEnv, check func(params installer.UpdateInfraEnvParams)) {
+			mockInstallerInternal.EXPECT().GetInfraEnvByKubeKey(gomock.Any()).Return(dbInfraEnv, nil)
+			mockInstallerInternal.EXPECT().ValidatePullSecret(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+			mockInstallerInternal.EXPECT().UpdateInfraEnvInternal(gomock.Any(), gomock.Any(), nil, nil).DoAndReturn(
+				func(ctx context.Context, params installer.UpdateInfraEnvParams, _ *string, _ *common.MirrorRegistryConfiguration) (*common.InfraEnv, error) {
+					check(params)
+					return &common.InfraEnv{InfraEnv: models.InfraEnv{ID: &sId, DownloadURL: downloadURL, CPUArchitecture: infraEnvArch}}, nil
+				})
+		}
+
+		It("generates a keypair when the Secret does not exist and registers the InfraEnv with its public key", func() {
+			mockInstallerInternal.EXPECT().GetInfraEnvByKubeKey(gomock.Any()).Return(nil, gorm.ErrRecordNotFound)
+			mockInstallerInternal.EXPECT().ValidatePullSecret(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+			var registeredKey string
+			mockInstallerInternal.EXPECT().RegisterInfraEnvInternal(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+				Do(func(ctx context.Context, kubeKey *types.NamespacedName, mirrorRegistryConfiguration *common.MirrorRegistryConfiguration, params installer.RegisterInfraEnvParams) {
+					registeredKey = swag.StringValue(params.InfraenvCreateParams.SSHAuthorizedKey)
+				}).Return(backendInfraEnv, nil)
+
+			_, err := ir.Reconcile(ctx, newInfraEnvRequest(kubeInfraEnv))
+			Expect(err).ToNot(HaveOccurred())
+
+			Expect(registeredKey).ToNot(BeEmpty())
+			Expect(registeredKey).To(Equal(string(getSSHKeySecret().Data[sshPublicKeySecretKey])))
+			condition := getSSHKeyCondition()
+			Expect(condition).ToNot(BeNil())
+			Expect(condition.Status).To(Equal(corev1.ConditionTrue))
+			Expect(condition.Reason).To(Equal(aiv1beta1.SSHKeySecretGeneratedReason))
+		})
+
+		It("updates the discovery image key when the Secret changes", func() {
+			newKey, _, err := gencrypto.SSHKeyPair()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(c.Create(ctx, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: sshKeySecretName, Namespace: testNamespace},
+				Data:       map[string][]byte{sshPublicKeySecretKey: []byte(newKey)},
+			})).To(Succeed())
+			expectUpdate(&common.InfraEnv{InfraEnv: models.InfraEnv{ID: &sId, SSHAuthorizedKey: "ssh-rsa old"}}, func(params installer.UpdateInfraEnvParams) {
+				Expect(swag.StringValue(params.InfraEnvUpdateParams.SSHAuthorizedKey)).To(Equal(newKey))
+			})
+
+			_, err = ir.Reconcile(ctx, newInfraEnvRequest(kubeInfraEnv))
+			Expect(err).ToNot(HaveOccurred())
+
+			condition := getSSHKeyCondition()
+			Expect(condition).ToNot(BeNil())
+			Expect(condition.Status).To(Equal(corev1.ConditionTrue))
+			Expect(condition.Reason).To(Equal(aiv1beta1.SSHKeySecretFoundReason))
+		})
+
+		It("keeps the current key and reports an invalid Secret", func() {
+			Expect(c.Create(ctx, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: sshKeySecretName, Namespace: testNamespace},
+				Data:       map[string][]byte{corev1.SSHAuthPrivateKey: []byte("private")},
+			})).To(Succeed())
+			expectUpdate(&common.InfraEnv{InfraEnv: models.InfraEnv{ID: &sId, SSHAuthorizedKey: "ssh-rsa current"}}, func(params installer.UpdateInfraEnvParams) {
+				Expect(params.InfraEnvUpdateParams.SSHAuthorizedKey).To(BeNil())
+			})
+
+			_, err := ir.Reconcile(ctx, newInfraEnvRequest(kubeInfraEnv))
+			Expect(err).ToNot(HaveOccurred())
+
+			condition := getSSHKeyCondition()
+			Expect(condition).ToNot(BeNil())
+			Expect(condition.Status).To(Equal(corev1.ConditionFalse))
+			Expect(condition.Reason).To(Equal(aiv1beta1.SSHKeySecretInvalidReason))
+			Expect(condition.Message).To(ContainSubstring("keeps its current SSH key"))
+		})
+
+		It("removes the condition when the Secret reference is removed", func() {
+			conditionsv1.SetStatusConditionNoHeartbeat(&kubeInfraEnv.Status.Conditions, conditionsv1.Condition{
+				Type:   aiv1beta1.SSHKeySecretAvailableCondition,
+				Status: corev1.ConditionTrue,
+				Reason: aiv1beta1.SSHKeySecretFoundReason,
+			})
+			Expect(c.Status().Update(ctx, kubeInfraEnv)).To(Succeed())
+			kubeInfraEnv.Spec.SSHAuthorizedKeySecretRef = nil
+			kubeInfraEnv.Spec.SSHAuthorizedKey = "ssh-rsa spec"
+			Expect(c.Update(ctx, kubeInfraEnv)).To(Succeed())
+			expectUpdate(&common.InfraEnv{InfraEnv: models.InfraEnv{ID: &sId, SSHAuthorizedKey: "ssh-rsa old"}}, func(params installer.UpdateInfraEnvParams) {
+				Expect(swag.StringValue(params.InfraEnvUpdateParams.SSHAuthorizedKey)).To(Equal("ssh-rsa spec"))
+			})
+
+			_, err := ir.Reconcile(ctx, newInfraEnvRequest(kubeInfraEnv))
+			Expect(err).ToNot(HaveOccurred())
+
+			Expect(getSSHKeyCondition()).To(BeNil())
+		})
+	})
+
 	It("register new infraEnv with exclusive ntpSources", func() {
 		clusterDeployment := newClusterDeployment("clusterDeployment", testNamespace, getDefaultClusterDeploymentSpec("clusterDeployment-test", "test-cluster-aci", "pull-secret"))
 		Expect(c.Create(ctx, clusterDeployment)).To(BeNil())

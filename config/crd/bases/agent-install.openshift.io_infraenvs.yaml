@@ -296,6 +296,23 @@ spec:
                 description: SSHAuthorizedKey is a SSH public keys that will be added
                   to all agents for use in debugging.
                 type: string
+              sshAuthorizedKeySecretRef:
+                description: |-
+                  SSHAuthorizedKeySecretRef is a reference to a Secret in the InfraEnv's namespace whose
+                  ssh-publickey entry holds the SSH public key to add to all agents. If the Secret does not
+                  exist, an SSH keypair is generated and stored in it. Can't be set together with SSHAuthorizedKey.
+                properties:
+                  name:
+                    default: ""
+                    description: |-
+                      Name of the referent.
+                      This field is effectively required, but due to backwards compatibility is
+                      allowed to be empty. Instances of this type with an empty value here are
+                      almost certainly wrong.
+                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                    type: string
+                type: object
+                x-kubernetes-map-type: atomic
             required:
             - pullSecretRef
             type: object

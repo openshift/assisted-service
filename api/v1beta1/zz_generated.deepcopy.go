@@ -993,6 +993,11 @@ func (in *InfraEnvSpec) DeepCopyInto(out *InfraEnvSpec) {
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}
+	if in.SSHAuthorizedKeySecretRef != nil {
+		in, out := &in.SSHAuthorizedKeySecretRef, &out.SSHAuthorizedKeySecretRef
+		*out = new(corev1.LocalObjectReference)
+		**out = **in
+	}
 	if in.PullSecretRef != nil {
 		in, out := &in.PullSecretRef, &out.PullSecretRef
 		*out = new(corev1.LocalObjectReference)

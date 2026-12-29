@@ -201,8 +201,12 @@ func (r *InfraEnvReconciler) updateInfraEnv(ctx context.Context, log logrus.Fiel
 	if infraEnv.Spec.IgnitionConfigOverride != "" {
 		updateParams.InfraEnvUpdateParams.IgnitionConfigOverride = infraEnv.Spec.IgnitionConfigOverride
 	}
-	if infraEnv.Spec.SSHAuthorizedKey != internalInfraEnv.SSHAuthorizedKey {
-		updateParams.InfraEnvUpdateParams.SSHAuthorizedKey = &infraEnv.Spec.SSHAuthorizedKey
+	sshAuthorizedKey, err := r.getSSHAuthorizedKey(ctx, log, infraEnv, internalInfraEnv.SSHAuthorizedKey)
+	if err != nil {
+		return nil, err
+	}
+	if sshAuthorizedKey != internalInfraEnv.SSHAuthorizedKey {
+		updateParams.InfraEnvUpdateParams.SSHAuthorizedKey = &sshAuthorizedKey
 	}
 	if strings.TrimSpace(infraEnv.Spec.AdditionalTrustBundle) != internalInfraEnv.AdditionalTrustBundle {
 		updateParams.InfraEnvUpdateParams.AdditionalTrustBundle = &infraEnv.Spec.AdditionalTrustBundle
@@ -511,6 +515,44 @@ func (r *InfraEnvReconciler) reconcileNodeLabelPropagation(ctx context.Context, 
 	return nil
 }
 
+// getSSHAuthorizedKey returns the SSH key for the discovery image, which has currentKey now. When
+// SSHAuthorizedKeySecretRef is set, the key comes from that Secret, and the result is reported in the
+// SSHKeySecretAvailable condition.
+func (r *InfraEnvReconciler) getSSHAuthorizedKey(ctx context.Context, log logrus.FieldLogger, infraEnv *aiv1beta1.InfraEnv, currentKey string) (string, error) {
+	if infraEnv.Spec.SSHAuthorizedKeySecretRef == nil {
+		conditionsv1.RemoveStatusCondition(&infraEnv.Status.Conditions, aiv1beta1.SSHKeySecretAvailableCondition)
+		return infraEnv.Spec.SSHAuthorizedKey, nil
+	}
+
+	result, err := getSSHKeyFromSecret(ctx, log, r.Client, r.APIReader, infraEnv, infraEnv.Spec.SSHAuthorizedKeySecretRef.Name, true)
+	if err != nil {
+		return "", errors.Wrap(err, "failed to get the SSH key from SSHAuthorizedKeySecretRef")
+	}
+
+	condition := conditionsv1.Condition{
+		Type:    aiv1beta1.SSHKeySecretAvailableCondition,
+		Status:  corev1.ConditionTrue,
+		Reason:  aiv1beta1.SSHKeySecretFoundReason,
+		Message: result.message,
+	}
+	if result.generated {
+		condition.Reason = aiv1beta1.SSHKeySecretGeneratedReason
+	}
+	sshAuthorizedKey := result.publicKey
+	if sshAuthorizedKey == "" {
+		sshAuthorizedKey = currentKey
+		condition.Status = corev1.ConditionFalse
+		condition.Reason = aiv1beta1.SSHKeySecretInvalidReason
+		if currentKey == "" {
+			condition.Message += ". The discovery image has no SSH key"
+		} else {
+			condition.Message += ". The discovery image keeps its current SSH key"
+		}
+	}
+	conditionsv1.SetStatusConditionNoHeartbeat(&infraEnv.Status.Conditions, condition)
+	return sshAuthorizedKey, nil
+}
+
 func CreateInfraEnvParams(infraEnv *aiv1beta1.InfraEnv, imageType models.ImageType, pullSecret string, clusterID *strfmt.UUID, openshiftVersion, osStream string) installer.RegisterInfraEnvParams {
 	createParams := installer.RegisterInfraEnvParams{
 		InfraenvCreateParams: &models.InfraEnvCreateParams{
@@ -607,6 +649,12 @@ func (r *InfraEnvReconciler) createInfraEnv(ctx context.Context, log logrus.Fiel
 	}
 	imageType := infraenv.GetInfraEnvIsoImageType(log, infraEnv.Spec.CpuArchitecture, infraEnv.Spec.ImageType, r.Config.ImageType)
 	createParams := CreateInfraEnvParams(infraEnv, imageType, pullSecret, clusterID, osImageVersion, osStream)
+
+	sshAuthorizedKey, err := r.getSSHAuthorizedKey(ctx, log, infraEnv, "")
+	if err != nil {
+		return nil, err
+	}
+	createParams.InfraenvCreateParams.SSHAuthorizedKey = &sshAuthorizedKey
 
 	staticNetworkConfig, err := r.processNMStateConfig(ctx, log, infraEnv)
 	if err != nil {
@@ -979,14 +1027,14 @@ func (r *InfraEnvReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return reply
 	}
 
-	mapPullSecretToInfraEnv := func(ctx context.Context, ps client.Object) []reconcile.Request {
+	mapSecretToInfraEnv := func(ctx context.Context, ps client.Object) []reconcile.Request {
 		log := logutil.FromContext(ctx, r.Log).WithFields(
 			logrus.Fields{
 				"pull_secret":           ps.GetName(),
 				"pull_secret_namespace": ps.GetNamespace(),
 			})
-		// PullSecretRef is a LocalObjectReference, which means it must exist in the
-		// same namespace. Let's get only the ClusterDeployments from the Secret's namespace.
+		// PullSecretRef and SSHAuthorizedKeySecretRef are LocalObjectReferences, which means they must exist in the
+		// same namespace. Let's get only the InfraEnvs from the Secret's namespace.
 		infraEnvs := &aiv1beta1.InfraEnvList{}
 		if err := r.List(ctx, infraEnvs, &client.ListOptions{Namespace: ps.GetNamespace()}); err != nil {
 			log.Debugf("failed to list InfraEnvs")
@@ -994,7 +1042,8 @@ func (r *InfraEnvReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		}
 		reply := make([]reconcile.Request, 0, len(infraEnvs.Items))
 		for _, infraEnv := range infraEnvs.Items {
-			if infraEnv.Spec.PullSecretRef != nil && infraEnv.Spec.PullSecretRef.Name == ps.GetName() {
+			if (infraEnv.Spec.PullSecretRef != nil && infraEnv.Spec.PullSecretRef.Name == ps.GetName()) ||
+				(infraEnv.Spec.SSHAuthorizedKeySecretRef != nil && infraEnv.Spec.SSHAuthorizedKeySecretRef.Name == ps.GetName()) {
 				reply = append(reply, reconcile.Request{NamespacedName: types.NamespacedName{
 					Namespace: infraEnv.Namespace,
 					Name:      infraEnv.Name,
@@ -1009,7 +1058,7 @@ func (r *InfraEnvReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		For(&aiv1beta1.InfraEnv{}).
 		Watches(&aiv1beta1.NMStateConfig{}, handler.EnqueueRequestsFromMapFunc(r.mapNMStateConfigToInfraEnv)).
 		Watches(&hivev1.ClusterDeployment{}, handler.EnqueueRequestsFromMapFunc(mapClusterDeploymentToInfraEnv)).
-		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(mapPullSecretToInfraEnv)).
+		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(mapSecretToInfraEnv)).
 		WatchesRawSource(source.Channel(infraEnvUpdates, &handler.EnqueueRequestForObject{})).
 		Complete(r)
 }

@@ -34,6 +34,9 @@ const (
 	MissingClusterDeploymentReference = "ClusterDeployment is missing"
 	InfraEnvAvailableReason           = "InfraEnvAvailable"
 	InfraEnvAvailableMessage          = "InfraEnv is available"
+	SSHKeySecretGeneratedReason       = "SecretGenerated"
+	SSHKeySecretFoundReason           = "SecretFound"
+	SSHKeySecretInvalidReason         = "SecretInvalid"
 )
 
 // ClusterReference represents a Cluster Reference. It has enough information to retrieve cluster
@@ -48,8 +51,9 @@ type ClusterReference struct {
 }
 
 const (
-	ImageCreatedCondition      conditionsv1.ConditionType = "ImageCreated"
-	ClusterDeploymentReference conditionsv1.ConditionType = "ClusterDeploymentReference"
+	ImageCreatedCondition          conditionsv1.ConditionType = "ImageCreated"
+	ClusterDeploymentReference     conditionsv1.ConditionType = "ClusterDeploymentReference"
+	SSHKeySecretAvailableCondition conditionsv1.ConditionType = "SSHKeySecretAvailable"
 )
 
 // InfraEnvSpec defines the desired configuration for the infrastructure environment, including
@@ -74,6 +78,12 @@ type InfraEnvSpec struct {
 	// SSHAuthorizedKey is a SSH public keys that will be added to all agents for use in debugging.
 	// +optional
 	SSHAuthorizedKey string `json:"sshAuthorizedKey,omitempty"`
+
+	// SSHAuthorizedKeySecretRef is a reference to a Secret in the InfraEnv's namespace whose
+	// ssh-publickey entry holds the SSH public key to add to all agents. If the Secret does not
+	// exist, an SSH keypair is generated and stored in it. Can't be set together with SSHAuthorizedKey.
+	// +optional
+	SSHAuthorizedKeySecretRef *corev1.LocalObjectReference `json:"sshAuthorizedKeySecretRef,omitempty"`
 
 	// PullSecretRef is the reference to the secret to use when pulling images.
 	PullSecretRef *corev1.LocalObjectReference `json:"pullSecretRef"`

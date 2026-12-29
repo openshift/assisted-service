@@ -198,6 +198,18 @@ func (a *InfraEnvValidatingAdmissionHook) validateCreate(admissionSpec *admissio
 		}
 	}
 
+	if newObject.Spec.SSHAuthorizedKey != "" && newObject.Spec.SSHAuthorizedKeySecretRef != nil {
+		message := "Spec.SSHAuthorizedKey and Spec.SSHAuthorizedKeySecretRef can't be set together."
+		contextLogger.Infof("Failed validation: %v", message)
+		return &admissionv1.AdmissionResponse{
+			Allowed: false,
+			Result: &metav1.Status{
+				Status: metav1.StatusFailure, Code: http.StatusBadRequest, Reason: metav1.StatusReasonBadRequest,
+				Message: message,
+			},
+		}
+	}
+
 	// Ensure that ClusterRef cannot be combined with OSImageVersion or OSStream
 	if newObject.Spec.ClusterRef != nil && (newObject.Spec.OSImageVersion != "" || newObject.Spec.OSStream != "") {
 		message := "Spec.ClusterRef is mutually exclusive with either Spec.OSImageVersion or Spec.OSStream."
@@ -251,6 +263,18 @@ func (a *InfraEnvValidatingAdmissionHook) validateUpdate(admissionSpec *admissio
 			Result: &metav1.Status{
 				Status: metav1.StatusFailure, Code: http.StatusBadRequest, Reason: metav1.StatusReasonBadRequest,
 				Message: err.Error(),
+			},
+		}
+	}
+
+	if newObject.Spec.SSHAuthorizedKey != "" && newObject.Spec.SSHAuthorizedKeySecretRef != nil {
+		message := "Spec.SSHAuthorizedKey and Spec.SSHAuthorizedKeySecretRef can't be set together."
+		contextLogger.Infof("Failed validation: %v", message)
+		return &admissionv1.AdmissionResponse{
+			Allowed: false,
+			Result: &metav1.Status{
+				Status: metav1.StatusFailure, Code: http.StatusBadRequest, Reason: metav1.StatusReasonBadRequest,
+				Message: message,
 			},
 		}
 	}

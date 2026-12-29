@@ -11,6 +11,7 @@ import (
 	apiserver "github.com/openshift/generic-admission-server/pkg/apiserver"
 	hivev1 "github.com/openshift/hive/apis/hive/v1"
 	admissionv1 "k8s.io/api/admission/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -477,6 +478,46 @@ var _ = Describe("infraenv web validate", func() {
 				}
 				return createTestClient(cd)
 			},
+		},
+		{
+			name: "Test InfraEnv create with SSHAuthorizedKeySecretRef is allowed",
+			newSpec: v1beta1.InfraEnvSpec{
+				SSHAuthorizedKeySecretRef: &corev1.LocalObjectReference{Name: "ssh-key"},
+			},
+			operation:       admissionv1.Create,
+			expectedAllowed: true,
+		},
+		{
+			name: "Test InfraEnv create with both SSHAuthorizedKey and SSHAuthorizedKeySecretRef is not allowed",
+			newSpec: v1beta1.InfraEnvSpec{
+				SSHAuthorizedKey:          "ssh-rsa AAAA",
+				SSHAuthorizedKeySecretRef: &corev1.LocalObjectReference{Name: "ssh-key"},
+			},
+			operation:       admissionv1.Create,
+			expectedAllowed: false,
+		},
+		{
+			name: "Test InfraEnv update replacing SSHAuthorizedKey with SSHAuthorizedKeySecretRef is allowed",
+			newSpec: v1beta1.InfraEnvSpec{
+				SSHAuthorizedKeySecretRef: &corev1.LocalObjectReference{Name: "ssh-key"},
+			},
+			oldSpec: v1beta1.InfraEnvSpec{
+				SSHAuthorizedKey: "ssh-rsa AAAA",
+			},
+			operation:       admissionv1.Update,
+			expectedAllowed: true,
+		},
+		{
+			name: "Test InfraEnv update adding SSHAuthorizedKeySecretRef next to SSHAuthorizedKey is not allowed",
+			newSpec: v1beta1.InfraEnvSpec{
+				SSHAuthorizedKey:          "ssh-rsa AAAA",
+				SSHAuthorizedKeySecretRef: &corev1.LocalObjectReference{Name: "ssh-key"},
+			},
+			oldSpec: v1beta1.InfraEnvSpec{
+				SSHAuthorizedKey: "ssh-rsa AAAA",
+			},
+			operation:       admissionv1.Update,
+			expectedAllowed: false,
 		},
 	}
 
