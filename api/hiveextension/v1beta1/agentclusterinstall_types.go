@@ -10,6 +10,12 @@ import (
 const (
 	ClusterSpecSyncedCondition hivev1.ClusterInstallConditionType = "SpecSynced"
 
+	ClusterSSHKeySecretAvailableCondition hivev1.ClusterInstallConditionType = "SSHKeySecretAvailable"
+	ClusterSSHKeySecretGeneratedReason    string                             = "SecretGenerated"
+	ClusterSSHKeySecretFoundReason        string                             = "SecretFound"
+	ClusterSSHKeySecretNotFoundReason     string                             = "SecretNotFound"
+	ClusterSSHKeySecretInvalidReason      string                             = "SecretInvalid"
+
 	ClusterCompletedCondition = hivev1.ClusterInstallCompleted
 
 	ClusterRequirementsMetCondition         = hivev1.ClusterInstallRequirementsMet
@@ -139,6 +145,13 @@ type AgentClusterInstallSpec struct {
 	// SSHPublicKey will be added to all cluster hosts for use in debugging.
 	// +optional
 	SSHPublicKey string `json:"sshPublicKey,omitempty"`
+
+	// SSHPublicKeySecretRef is a reference to a Secret in the AgentClusterInstall's namespace whose
+	// ssh-publickey entry holds the SSH public key to add to all cluster hosts. If the Secret does
+	// not exist before the installation starts, an SSH keypair is generated and stored in it.
+	// Can't be set together with SSHPublicKey.
+	// +optional
+	SSHPublicKeySecretRef *corev1.LocalObjectReference `json:"sshPublicKeySecretRef,omitempty"`
 
 	// NTPSources is a list of NTP sources (hostname or IP) to be used as the exclusive NTP
 	// configuration for the cluster hosts. Mutually exclusive with the InfraEnv's AdditionalNTPSources.
