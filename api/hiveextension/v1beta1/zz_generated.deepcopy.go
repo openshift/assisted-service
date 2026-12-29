@@ -111,6 +111,11 @@ func (in *AgentClusterInstallSpec) DeepCopyInto(out *AgentClusterInstallSpec) {
 		copy(*out, *in)
 	}
 	in.Networking.DeepCopyInto(&out.Networking)
+	if in.SSHPublicKeySecretRef != nil {
+		in, out := &in.SSHPublicKeySecretRef, &out.SSHPublicKeySecretRef
+		*out = new(corev1.LocalObjectReference)
+		**out = **in
+	}
 	if in.NTPSources != nil {
 		in, out := &in.NTPSources, &out.NTPSources
 		*out = make([]string, len(*in))

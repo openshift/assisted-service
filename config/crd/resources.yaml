@@ -706,6 +706,24 @@ spec:
                 description: SSHPublicKey will be added to all cluster hosts for use
                   in debugging.
                 type: string
+              sshPublicKeySecretRef:
+                description: |-
+                  SSHPublicKeySecretRef is a reference to a Secret in the AgentClusterInstall's namespace whose
+                  ssh-publickey entry holds the SSH public key to add to all cluster hosts. If the Secret does
+                  not exist before the installation starts, an SSH keypair is generated and stored in it.
+                  Can't be set together with SSHPublicKey.
+                properties:
+                  name:
+                    default: ""
+                    description: |-
+                      Name of the referent.
+                      This field is effectively required, but due to backwards compatibility is
+                      allowed to be empty. Instances of this type with an empty value here are
+                      almost certainly wrong.
+                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                    type: string
+                type: object
+                x-kubernetes-map-type: atomic
             required:
             - clusterDeploymentRef
             - networking
@@ -3477,6 +3495,23 @@ spec:
                 description: SSHAuthorizedKey is a SSH public keys that will be added
                   to all agents for use in debugging.
                 type: string
+              sshAuthorizedKeySecretRef:
+                description: |-
+                  SSHAuthorizedKeySecretRef is a reference to a Secret in the InfraEnv's namespace whose
+                  ssh-publickey entry holds the SSH public key to add to all agents. If the Secret does not
+                  exist, an SSH keypair is generated and stored in it. Can't be set together with SSHAuthorizedKey.
+                properties:
+                  name:
+                    default: ""
+                    description: |-
+                      Name of the referent.
+                      This field is effectively required, but due to backwards compatibility is
+                      allowed to be empty. Instances of this type with an empty value here are
+                      almost certainly wrong.
+                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                    type: string
+                type: object
+                x-kubernetes-map-type: atomic
             required:
             - pullSecretRef
             type: object
