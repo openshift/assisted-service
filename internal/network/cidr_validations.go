@@ -3,6 +3,7 @@ package network
 import (
 	"net"
 
+	"github.com/openshift/assisted-service/internal/common"
 	"github.com/openshift/assisted-service/models"
 	"github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
@@ -130,20 +131,44 @@ func VerifyClusterCidrSize(hostNetworkPrefix int, clusterNetworkCIDR string, num
 	return nil
 }
 
-func VerifyClusterCIDRsNotOverlap(machineNetworkCidr, clusterNetworkCidr, serviceNetworkCidr string, machineNetworkRequired bool) error {
-	if machineNetworkRequired {
-		err := VerifyNetworksNotOverlap(machineNetworkCidr, serviceNetworkCidr)
-		if err != nil {
-			return errors.Wrap(err, "MachineNetworkCIDR and ServiceNetworkCIDR")
-		}
-		err = VerifyNetworksNotOverlap(machineNetworkCidr, clusterNetworkCidr)
-		if err != nil {
-			return errors.Wrap(err, "MachineNetworkCIDR and ClusterNetworkCidr")
+const (
+	machineNetworkName = "MachineNetworkCIDR"
+	clusterNetworkName = "ClusterNetworkCidr"
+	serviceNetworkName = "ServiceNetworkCIDR"
+)
+
+type networkCidr struct {
+	cidr string
+	name string
+}
+
+// VerifyClusterNetworksDoNotOverlap verifies that none of the subnets specified in any of
+// the machine, cluster or service networks of the cluster overlap with each other.
+// Unspecified networks (nil entries or empty CIDRs) are skipped.
+func VerifyClusterNetworksDoNotOverlap(cluster *common.Cluster) error {
+	var cidrs []networkCidr
+	for _, machineNetwork := range cluster.MachineNetworks {
+		if machineNetwork != nil {
+			cidrs = append(cidrs, networkCidr{cidr: string(machineNetwork.Cidr), name: machineNetworkName})
 		}
 	}
-	err := VerifyNetworksNotOverlap(serviceNetworkCidr, clusterNetworkCidr)
-	if err != nil {
-		return errors.Wrap(err, "ServiceNetworkCidr and ClusterNetworkCidr")
+	for _, serviceNetwork := range cluster.ServiceNetworks {
+		if serviceNetwork != nil {
+			cidrs = append(cidrs, networkCidr{cidr: string(serviceNetwork.Cidr), name: serviceNetworkName})
+		}
+	}
+	for _, clusterNetwork := range cluster.ClusterNetworks {
+		if clusterNetwork != nil {
+			cidrs = append(cidrs, networkCidr{cidr: string(clusterNetwork.Cidr), name: clusterNetworkName})
+		}
+	}
+
+	for i := range cidrs {
+		for j := i + 1; j < len(cidrs); j++ {
+			if err := VerifyNetworksNotOverlap(cidrs[i].cidr, cidrs[j].cidr); err != nil {
+				return errors.Wrapf(err, "%s and %s", cidrs[i].name, cidrs[j].name)
+			}
+		}
 	}
 	return nil
 }

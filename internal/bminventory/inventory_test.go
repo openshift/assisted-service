@@ -8671,6 +8671,18 @@ var _ = Describe("V2UpdateCluster", func() {
 				nil,
 			),
 
+			Entry("update to multiple machine networks that overlap each other with user-managed load balancer should fail",
+				&models.LoadBalancer{Type: models.LoadBalancerTypeUserManaged},
+				nil,
+				nil,
+				[]*models.APIVip{{ClusterID: clusterID, IP: "192.168.127.1"}},
+				nil,
+				[]*models.IngressVip{{ClusterID: clusterID, IP: "192.168.127.1"}},
+				nil,
+				[]*models.MachineNetwork{{ClusterID: clusterID, Cidr: "192.168.127.0/24"}, {ClusterID: clusterID, Cidr: "192.168.0.0/16"}},
+				swag.String("MachineNetworkCIDR and MachineNetworkCIDR: CIDRS 192.168.127.0/24 and 192.168.0.0/16 overlap"),
+			),
+
 			Entry("update to multiple machine networks such that only one satisfies the requirements with user-managed load balancer should succeed",
 				&models.LoadBalancer{Type: models.LoadBalancerTypeUserManaged},
 				nil,
@@ -20842,7 +20854,7 @@ var _ = Describe("Dual-stack cluster", func() {
 					{Cidr: "10.128.0.0/14", HostPrefix: 23},
 				}
 				params.ClusterUpdateParams.ServiceNetworks = []*models.ServiceNetwork{
-					{Cidr: "2001:db9::/112"},
+					{Cidr: "2001:dbd::/112"},
 					{Cidr: "172.30.0.0/16"},
 				}
 				params.ClusterUpdateParams.MachineNetworks = []*models.MachineNetwork{
@@ -20892,7 +20904,7 @@ var _ = Describe("Dual-stack cluster", func() {
 				}
 				params.ClusterUpdateParams.ServiceNetworks = []*models.ServiceNetwork{
 					{Cidr: "172.30.0.0/16"}, // IPv4 first
-					{Cidr: "2001:db9::/112"},
+					{Cidr: "2001:dbd::/112"},
 				}
 				params.ClusterUpdateParams.MachineNetworks = []*models.MachineNetwork{
 					{Cidr: "192.168.126.0/24"}, // IPv4 first
@@ -20921,15 +20933,15 @@ var _ = Describe("Dual-stack cluster", func() {
 				params.ClusterUpdateParams = &models.V2ClusterUpdateParams{
 					MachineNetworks: []*models.MachineNetwork{
 						{Cidr: "10.0.0.0/16"}, // IPv4 first - consistent
-						{Cidr: "2001:db8::/64"},
+						{Cidr: "2001:dbf::/64"},
 					},
 					APIVips: []*models.APIVip{
 						{IP: "10.0.0.1"}, // IPv4 first
-						{IP: "2001:db8::1"},
+						{IP: "2001:dbf::1"},
 					},
 					IngressVips: []*models.IngressVip{
 						{IP: "10.0.0.2"}, // IPv4 first
-						{IP: "2001:db8::2"},
+						{IP: "2001:dbf::2"},
 					},
 				}
 
@@ -20958,7 +20970,7 @@ var _ = Describe("Dual-stack cluster", func() {
 				}
 				params.ClusterUpdateParams.ServiceNetworks = []*models.ServiceNetwork{
 					{Cidr: "172.30.0.0/16"}, // IPv4 first
-					{Cidr: "2001:db9::/112"},
+					{Cidr: "2001:dbd::/112"},
 				}
 				params.ClusterUpdateParams.MachineNetworks = []*models.MachineNetwork{
 					{Cidr: "192.168.126.0/24"}, // IPv4 first
