@@ -3236,6 +3236,41 @@ var _ = Describe("AutoAssignRole", func() {
 		Expect(masterCount).To(Equal(3), "Should have exactly 3 masters")
 		Expect(workerCount).To(Equal(2), "Should have exactly 2 workers")
 	})
+
+	// Covers api_tests/test_auto_assign_roles.py::TestAutoAssignRole::test_auto_assign_role_gpu_masters.
+	// GPU hosts are suggested as workers. Hosts without a GPU are suggested as masters.
+	// The assigned role stays auto-assign. Starting the nodes stays in the API test.
+	It("test_auto_assign_role_gpu_masters suggests workers for GPU hosts", func() {
+		hosts := []*models.Host{
+			generateAutoAssignHost(strfmt.UUID(uuid.New().String()), 8, 32, true, "gpu-master-1"),
+			generateAutoAssignHost(strfmt.UUID(uuid.New().String()), 8, 32, true, "gpu-master-2"),
+			generateAutoAssignHost(strfmt.UUID(uuid.New().String()), 8, 32, false, "non-gpu-master"),
+			generateAutoAssignHost(strfmt.UUID(uuid.New().String()), 4, 17, false, "worker-1"),
+			generateAutoAssignHost(strfmt.UUID(uuid.New().String()), 4, 17, false, "worker-2"),
+		}
+		for _, host := range hosts {
+			Expect(db.Create(host).Error).ShouldNot(HaveOccurred())
+		}
+
+		sortedHosts, _ := SortHosts(hosts)
+		for _, host := range sortedHosts {
+			mockRoleSuggestionEvent(host)
+			Expect(hapi.RefreshRole(ctx, host, db)).To(Succeed())
+		}
+
+		for _, host := range hosts {
+			stored := hostutil.GetHostFromDB(*host.ID, infraEnvId, db)
+			Expect(stored.Role).To(Equal(models.HostRoleAutoAssign))
+			switch stored.RequestedHostname {
+			case "gpu-master-1", "gpu-master-2":
+				Expect(stored.SuggestedRole).To(Equal(models.HostRoleWorker))
+			case "non-gpu-master", "worker-1", "worker-2":
+				Expect(stored.SuggestedRole).To(Equal(models.HostRoleMaster))
+			default:
+				Fail("unexpected host " + stored.RequestedHostname)
+			}
+		}
+	})
 })
 
 var _ = Describe("IsValidCandidate", func() {
