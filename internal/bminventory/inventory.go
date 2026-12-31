@@ -2954,7 +2954,7 @@ func (b *bareMetalInventory) updateVips(db *gorm.DB, params installer.V2UpdateCl
 }
 
 func (b *bareMetalInventory) updateNetworks(db *gorm.DB, params installer.V2UpdateClusterParams, updates map[string]interface{},
-	cluster *common.Cluster, userManagedNetworking, vipDhcpAllocation bool) error {
+	cluster *common.Cluster, vipDhcpAllocation bool) error {
 	var err error
 	var updated bool
 
@@ -3015,25 +3015,8 @@ func (b *bareMetalInventory) updateNetworks(db *gorm.DB, params installer.V2Upda
 
 	if params.ClusterUpdateParams.ClusterNetworks != nil || params.ClusterUpdateParams.ServiceNetworks != nil ||
 		params.ClusterUpdateParams.MachineNetworks != nil {
-		// TODO MGMT-7587: Support any number of subnets
-		// Assumes that the number of cluster networks equal to the number of service networks
-		for index := range cluster.ClusterNetworks {
-			machineNetworkCidr := ""
-			if len(cluster.MachineNetworks) > index {
-				machineNetworkCidr = string(cluster.MachineNetworks[index].Cidr)
-			}
-
-			serviceNetworkCidr := ""
-			if len(cluster.ServiceNetworks) > index {
-				serviceNetworkCidr = string(cluster.ServiceNetworks[index].Cidr)
-			}
-
-			if err = network.VerifyClusterCIDRsNotOverlap(machineNetworkCidr,
-				string(cluster.ClusterNetworks[index].Cidr),
-				serviceNetworkCidr,
-				userManagedNetworking); err != nil {
-				return common.NewApiError(http.StatusBadRequest, err)
-			}
+		if err = network.VerifyClusterNetworksDoNotOverlap(cluster); err != nil {
+			return common.NewApiError(http.StatusBadRequest, err)
 		}
 	}
 
@@ -3222,7 +3205,7 @@ func (b *bareMetalInventory) updateNetworkParams(params installer.V2UpdateCluste
 		}
 	}
 
-	if err = b.updateNetworks(db, params, updates, cluster, userManagedNetworking, vipDhcpAllocation); err != nil {
+	if err = b.updateNetworks(db, params, updates, cluster, vipDhcpAllocation); err != nil {
 		return err
 	}
 	if err = b.updateVips(db, params, cluster); err != nil {

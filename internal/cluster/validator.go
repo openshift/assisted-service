@@ -554,27 +554,6 @@ func (v *clusterValidator) isDNSDomainDefined(c *clusterPreprocessContext) (Vali
 	return ValidationFailure, "The base domain is undefined and must be provided."
 }
 
-func checkCidrsOverlapping(cluster *common.Cluster) error {
-	//Currently, the networks arrays can hold up to 2 subnets, one for each family
-	//in the same order. If machine networks is defined we assume it follows the
-	//same conversion
-	var machineNetworkCidr, clusterNetworkCidr, serviceNetworkCidr string
-	for index := range cluster.ClusterNetworks {
-		if index < len(cluster.MachineNetworks) {
-			machineNetworkCidr = string(cluster.MachineNetworks[index].Cidr)
-		}
-		clusterNetworkCidr = string(cluster.ClusterNetworks[index].Cidr)
-		serviceNetworkCidr = string(cluster.ServiceNetworks[index].Cidr)
-
-		if err := network.VerifyClusterCIDRsNotOverlap(machineNetworkCidr,
-			clusterNetworkCidr, serviceNetworkCidr,
-			network.IsMachineNetworkRequired(cluster)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (v *clusterValidator) noCidrsOverlapping(c *clusterPreprocessContext) (ValidationStatus, string) {
 	clusterCidrDefined, _ := v.isClusterCidrDefined(c)
 	serviceCidrDefined, _ := v.isServiceCidrDefined(c)
@@ -591,7 +570,7 @@ func (v *clusterValidator) noCidrsOverlapping(c *clusterPreprocessContext) (Vali
 		// Assumes that the number of cluster networks equal to the number of service networks
 		return ValidationError, "A mismatch between the number of Cluster and Service networks"
 	}
-	if err := checkCidrsOverlapping(c.cluster); err != nil {
+	if err := network.VerifyClusterNetworksDoNotOverlap(c.cluster); err != nil {
 		return ValidationFailure, fmt.Sprintf("CIDRS Overlapping: %s.", err.Error())
 	}
 	return ValidationSuccess, "No CIDRS are overlapping."
