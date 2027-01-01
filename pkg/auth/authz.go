@@ -44,6 +44,12 @@ type Authorizer interface {
 	/* verify that the current user has a capability (based on their organization capabilities)  */
 	HasOrgBasedCapability(ctx context.Context, capability string) (bool, error)
 
+	/* AllowedToUseAssistedInstaller reports whether the current user holds the
+	 * global cluster-creation right (is a "provisioner"). It lets route handlers
+	 * enforce the create check that is no longer applied to every request by the
+	 * middleware. See the cluster-draft-access-delegation enhancement. */
+	AllowedToUseAssistedInstaller(ctx context.Context) (bool, error)
+
 	/* Injects the metrics API for recording auth-related counters.
 	 * Called post-construction to break cyclic init dependencies. */
 	SetMetrics(metricsAPI metrics.API)

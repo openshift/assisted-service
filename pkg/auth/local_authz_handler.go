@@ -79,6 +79,10 @@ func (h *LocalAuthzHandler) HasOrgBasedCapability(_ context.Context, _ string) (
 	return true, nil
 }
 
+func (h *LocalAuthzHandler) AllowedToUseAssistedInstaller(_ context.Context) (bool, error) {
+	return true, nil
+}
+
 func (h *LocalAuthzHandler) SetMetrics(metricsAPI metrics.API) {
 	h.metricsAPI = metricsAPI
 }

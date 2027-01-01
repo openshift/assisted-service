@@ -11,12 +11,14 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-openapi/strfmt"
 	"github.com/go-openapi/swag"
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/google/uuid"
+	"github.com/kelseyhightower/envconfig"
 	. "github.com/onsi/ginkgo"
 	. "github.com/onsi/gomega"
 	"github.com/openshift/assisted-service/client"
@@ -293,13 +295,13 @@ var _ = Describe("OwnedBy", func() {
 
 var _ = Describe("HasAccessTo", func() {
 	var (
-		ctx                                             context.Context
-		db                                              *gorm.DB
-		dbName                                          string
-		ctrl                                            *gomock.Controller
-		mockOcmAuthorization                            *ocm.MockOCMAuthorization
-		authzHandler                                    *AuthzHandler
-		id1, id2, id3, subscription, openshiftClusterID strfmt.UUID
+		ctx                                                       context.Context
+		db                                                        *gorm.DB
+		dbName                                                    string
+		ctrl                                                      *gomock.Controller
+		mockOcmAuthorization                                      *ocm.MockOCMAuthorization
+		authzHandler                                              *AuthzHandler
+		id1, id2, id3, id4, id5, subscription, openshiftClusterID strfmt.UUID
 	)
 
 	AfterEach(func() {
@@ -312,6 +314,8 @@ var _ = Describe("HasAccessTo", func() {
 		id1 = strfmt.UUID(uuid.New().String())
 		id2 = strfmt.UUID(uuid.New().String())
 		id3 = strfmt.UUID(uuid.New().String())
+		id4 = strfmt.UUID(uuid.New().String())
+		id5 = strfmt.UUID(uuid.New().String())
 		subscription = strfmt.UUID(uuid.New().String())
 		openshiftClusterID = strfmt.UUID(uuid.New().String())
 
@@ -331,6 +335,12 @@ var _ = Describe("HasAccessTo", func() {
 			{"ID": id2, "Name": "B", "UserName": "user1", "OrgID": "org1"},
 			//day2 cluster bound infraEnv
 			{"ID": id3, "Name": "C", "UserName": "user1", "OrgID": "org1", "ClusterID": id3},
+			//bound infraEnv created by a delegated engineer (user2) in the same org,
+			//bound to a cluster owned by user1 (id1)
+			{"ID": id4, "Name": "D", "UserName": "user2", "OrgID": "org1", "ClusterID": id1},
+			//bound infraEnv whose creator (user3) is in a different org than the
+			//bound cluster's owner (id1 / org1)
+			{"ID": id5, "Name": "E", "UserName": "user3", "OrgID": "org2", "ClusterID": id1},
 		})
 		db.Model(&common.Host{}).Create([]map[string]interface{}{
 			//no user with bound infraenv (not an actual case.
@@ -344,7 +354,7 @@ var _ = Describe("HasAccessTo", func() {
 	BeforeEach(func() {
 		ctx = context.TODO()
 		ctrl = gomock.NewController(GinkgoT())
-		cfg := &Config{AuthType: TypeRHSSO, EnableOrgTenancy: true}
+		cfg := &Config{AuthType: TypeRHSSO, EnableOrgTenancy: true, AllowDeleteWithEditGrant: true}
 		mockOcmAuthorization = ocm.NewMockOCMAuthorization(ctrl)
 		ocmClient := &ocm.Client{
 			Authentication: ocm.NewMockOCMAuthentication(ctrl),
@@ -362,6 +372,13 @@ var _ = Describe("HasAccessTo", func() {
 
 	AfterEach(func() {
 		ctrl.Finish()
+	})
+
+	BeforeEach(func() {
+		// These legacy cases model users that passed the original global create gate.
+		for _, username := range []string{"user2", "user3"} {
+			authzHandler.client.Cache.Set("assisted-installer-create:"+username, true, cache.DefaultExpiration)
+		}
 	})
 
 	Context("cluster", func() {
@@ -436,7 +453,7 @@ var _ = Describe("HasAccessTo", func() {
 
 			mockOcmAuthorization.EXPECT().AccessReview(
 				gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
-				Return(false, nil).Times(4) //delete action is funneled to an update check
+				Times(0) // The read-only role denies writes before consulting grants.
 
 			cluster, _ := common.GetClusterFromDB(db, id1, common.SkipEagerLoading)
 			Expect(authzHandler.HasAccessTo(ctx, cluster, ReadAction)).To(BeTrue())
@@ -508,6 +525,52 @@ var _ = Describe("HasAccessTo", func() {
 			Expect(authzHandler.HasAccessTo(ctx, infraEnv, UpdateAction)).To(BeFalse())
 			Expect(authzHandler.HasAccessTo(ctx, infraEnv, DeleteAction)).To(BeFalse()) //delete is mapped to update
 		})
+
+		// cluster-draft-access-delegation enhancement, implementation #3:
+		// a bound infra-env the engineer created must stay governed by the bound
+		// cluster's grant, so revoking that grant also revokes write access to the
+		// engineer's self-created infra-env. Before the fix the creator
+		// short-circuit granted write regardless of the cluster grant.
+		It("engineer-created bound infra-env loses write access when the cluster grant is revoked", func() {
+			payload := &ocm.AuthPayload{Username: "user2", Organization: "org1"}
+			ctx = context.WithValue(ctx, restapi.AuthKey, payload)
+
+			// grant revoked -> AMS denies edit on the bound cluster's subscription
+			mockOcmAuthorization.EXPECT().AccessReview(
+				gomock.Any(), "user2", gomock.Any(), subscription.String(), gomock.Any()).
+				Return(false, nil).Times(2) //update + delete
+
+			// infraEnv id4 was created by user2 but is bound to user1's cluster id1
+			infraEnv, _ := common.GetInfraEnvFromDB(db, id4)
+			Expect(authzHandler.HasAccessTo(ctx, infraEnv, UpdateAction)).To(BeFalse())
+			Expect(authzHandler.HasAccessTo(ctx, infraEnv, DeleteAction)).To(BeFalse())
+		})
+
+		It("engineer-created bound infra-env retains write access while the cluster grant is held", func() {
+			payload := &ocm.AuthPayload{Username: "user2", Organization: "org1"}
+			ctx = context.WithValue(ctx, restapi.AuthKey, payload)
+
+			mockOcmAuthorization.EXPECT().AccessReview(
+				gomock.Any(), "user2", gomock.Any(), subscription.String(), gomock.Any()).
+				Return(true, nil).Times(2) //update + delete
+
+			infraEnv, _ := common.GetInfraEnvFromDB(db, id4)
+			Expect(authzHandler.HasAccessTo(ctx, infraEnv, UpdateAction)).To(BeTrue())
+			Expect(authzHandler.HasAccessTo(ctx, infraEnv, DeleteAction)).To(BeTrue())
+		})
+
+		// The creator short-circuit is dropped for reads as well: a bound
+		// infra-env read (including the image-url read that mints tokens) follows
+		// the bound cluster's access policy, not the infra-env creator. Here the
+		// creator (user3) is outside the cluster owner's org, so the cluster check
+		// denies the read even though user3 created the infra-env.
+		It("creator cannot read its own bound infra-env when the cluster denies access", func() {
+			payload := &ocm.AuthPayload{Username: "user3", Organization: "org2"}
+			ctx = context.WithValue(ctx, restapi.AuthKey, payload)
+
+			infraEnv, _ := common.GetInfraEnvFromDB(db, id5)
+			Expect(authzHandler.HasAccessTo(ctx, infraEnv, ReadAction)).To(BeFalse())
+		})
 	})
 
 	Context("host", func() {
@@ -565,6 +628,247 @@ var _ = Describe("HasAccessTo", func() {
 	})
 })
 
+// cluster-draft-access-delegation enhancement, implementation #2:
+// ALLOW_DELETE_WITH_EDIT_GRANT controls whether an edit (AMS update) grant also
+// confers deletion of a non-owner's cluster and its bound resources.
+var _ = Describe("delete policy (ALLOW_DELETE_WITH_EDIT_GRANT)", func() {
+	var (
+		ctx                  context.Context
+		db                   *gorm.DB
+		dbName               string
+		ctrl                 *gomock.Controller
+		mockOcmAuthorization *ocm.MockOCMAuthorization
+		id1, subscription    strfmt.UUID
+	)
+
+	BeforeEach(func() {
+		db, dbName = common.PrepareTestDB()
+		id1 = strfmt.UUID(uuid.New().String())
+		subscription = strfmt.UUID(uuid.New().String())
+		db.Model(&common.Cluster{}).Create([]map[string]interface{}{
+			{"ID": id1, "Name": "A", "UserName": "user1", "OrgID": "org1", "AmsSubscriptionID": subscription, "Kind": models.ClusterKindCluster},
+		})
+		db.Model(&common.InfraEnv{}).Create([]map[string]interface{}{
+			{"ID": id1, "Name": "A", "UserName": "user1", "OrgID": "org1", "ClusterID": id1},
+		})
+
+		ctx = context.TODO()
+		ctrl = gomock.NewController(GinkgoT())
+		mockOcmAuthorization = ocm.NewMockOCMAuthorization(ctrl)
+	})
+
+	AfterEach(func() {
+		ctrl.Finish()
+		common.DeleteTestDB(db, dbName)
+	})
+
+	newHandler := func(allowDeleteWithEditGrant bool) *AuthzHandler {
+		return &AuthzHandler{
+			cfg: &Config{AuthType: TypeRHSSO, EnableOrgTenancy: true, AllowDeleteWithEditGrant: allowDeleteWithEditGrant},
+			log: logrus.New(),
+			db:  db,
+			client: &ocm.Client{
+				Authentication: ocm.NewMockOCMAuthentication(ctrl),
+				Authorization:  mockOcmAuthorization,
+				Cache:          cache.New(1*time.Minute, 30*time.Minute),
+			},
+		}
+	}
+
+	Context("compatibility default (unset / true): edit grant implies delete", func() {
+		It("an update-only grant authorizes deletion (delete mapped to update)", func() {
+			authzHandler := newHandler(true)
+			payload := &ocm.AuthPayload{Username: "user2", Organization: "org1"}
+			ctx = context.WithValue(ctx, restapi.AuthKey, payload)
+
+			// only the update action is ever queried, for both update and delete
+			mockOcmAuthorization.EXPECT().AccessReview(
+				gomock.Any(), "user2", ocm.AMSActionUpdate, subscription.String(), ocm.Subscription).
+				Return(true, nil).Times(2)
+
+			cluster, _ := common.GetClusterFromDB(db, id1, common.SkipEagerLoading)
+			Expect(authzHandler.HasAccessTo(ctx, cluster, UpdateAction)).To(BeTrue())
+			Expect(authzHandler.HasAccessTo(ctx, cluster, DeleteAction)).To(BeTrue())
+		})
+	})
+
+	Context("separate delete permission (false): update-only grant cannot delete", func() {
+		It("denies deletion for an update-only grant but still allows updates", func() {
+			authzHandler := newHandler(false)
+			payload := &ocm.AuthPayload{Username: "user2", Organization: "org1"}
+			ctx = context.WithValue(ctx, restapi.AuthKey, payload)
+
+			mockOcmAuthorization.EXPECT().AccessReview(
+				gomock.Any(), "user2", ocm.AMSActionUpdate, subscription.String(), ocm.Subscription).
+				Return(true, nil).Times(1)
+			mockOcmAuthorization.EXPECT().AccessReview(
+				gomock.Any(), "user2", ocm.AMSActionDelete, subscription.String(), ocm.Subscription).
+				Return(false, nil).Times(1)
+
+			cluster, _ := common.GetClusterFromDB(db, id1, common.SkipEagerLoading)
+			Expect(authzHandler.HasAccessTo(ctx, cluster, UpdateAction)).To(BeTrue())
+			Expect(authzHandler.HasAccessTo(ctx, cluster, DeleteAction)).To(BeFalse())
+		})
+
+		It("allows deletion for a separate delete grant", func() {
+			authzHandler := newHandler(false)
+			payload := &ocm.AuthPayload{Username: "user2", Organization: "org1"}
+			ctx = context.WithValue(ctx, restapi.AuthKey, payload)
+
+			mockOcmAuthorization.EXPECT().AccessReview(
+				gomock.Any(), "user2", ocm.AMSActionDelete, subscription.String(), ocm.Subscription).
+				Return(true, nil).Times(1)
+
+			cluster, _ := common.GetClusterFromDB(db, id1, common.SkipEagerLoading)
+			Expect(authzHandler.HasAccessTo(ctx, cluster, DeleteAction)).To(BeTrue())
+		})
+
+		It("applies the separate delete permission to bound resources", func() {
+			authzHandler := newHandler(false)
+			payload := &ocm.AuthPayload{Username: "user2", Organization: "org1"}
+			ctx = context.WithValue(ctx, restapi.AuthKey, payload)
+
+			// deletion of a bound infra-env is governed by the bound cluster and
+			// must require the delete action, not update
+			mockOcmAuthorization.EXPECT().AccessReview(
+				gomock.Any(), "user2", ocm.AMSActionDelete, subscription.String(), ocm.Subscription).
+				Return(false, nil).Times(1)
+
+			infraEnv, _ := common.GetInfraEnvFromDB(db, id1)
+			Expect(authzHandler.HasAccessTo(ctx, infraEnv, DeleteAction)).To(BeFalse())
+		})
+
+		It("preserves owner deletion regardless of the delete policy", func() {
+			authzHandler := newHandler(false)
+			payload := &ocm.AuthPayload{Username: "user1", Organization: "org1"}
+			ctx = context.WithValue(ctx, restapi.AuthKey, payload)
+
+			// owner is resolved before any AMS access review
+			cluster, _ := common.GetClusterFromDB(db, id1, common.SkipEagerLoading)
+			Expect(authzHandler.HasAccessTo(ctx, cluster, DeleteAction)).To(BeTrue())
+		})
+	})
+})
+
+// cluster-draft-access-delegation enhancement, implementation #1 (read scope):
+// once the blanket create gate is removed, non-provisioners reach reads. Reads
+// must be bounded so a non-provisioner cannot read (and download credentials of)
+// every cluster in their organization — only drafts delegated to them via an
+// edit grant, plus resources they own. Provisioners keep organization-wide reads.
+var _ = Describe("read scope (non-provisioner read model)", func() {
+	var (
+		db                                              *gorm.DB
+		dbName                                          string
+		ctrl                                            *gomock.Controller
+		mockOcmAuthorization                            *ocm.MockOCMAuthorization
+		authzHandler                                    *AuthzHandler
+		clusterID, boundIEID, unboundIEID, subscription strfmt.UUID
+	)
+
+	BeforeEach(func() {
+		db, dbName = common.PrepareTestDB()
+		clusterID = strfmt.UUID(uuid.New().String())
+		boundIEID = strfmt.UUID(uuid.New().String())
+		unboundIEID = strfmt.UUID(uuid.New().String())
+		subscription = strfmt.UUID(uuid.New().String())
+
+		db.Model(&common.Cluster{}).Create([]map[string]interface{}{
+			{"ID": clusterID, "Name": "A", "UserName": "owner", "OrgID": "org1", "AmsSubscriptionID": subscription, "Kind": models.ClusterKindCluster},
+		})
+		db.Model(&common.InfraEnv{}).Create([]map[string]interface{}{
+			{"ID": boundIEID, "Name": "bound", "UserName": "owner", "OrgID": "org1", "ClusterID": clusterID},
+			{"ID": unboundIEID, "Name": "unbound", "UserName": "owner", "OrgID": "org1"},
+		})
+
+		ctrl = gomock.NewController(GinkgoT())
+		mockOcmAuthorization = ocm.NewMockOCMAuthorization(ctrl)
+		authzHandler = &AuthzHandler{
+			cfg: &Config{AuthType: TypeRHSSO, EnableOrgTenancy: true, AllowDeleteWithEditGrant: true},
+			log: logrus.New(),
+			db:  db,
+			client: &ocm.Client{
+				Authentication: ocm.NewMockOCMAuthentication(ctrl),
+				Authorization:  mockOcmAuthorization,
+				Cache:          cache.New(1*time.Minute, 30*time.Minute),
+			},
+		}
+	})
+
+	BeforeEach(func() {
+		for _, username := range []string{"owner", "member", "engineer"} {
+			authzHandler.client.Cache.Set("assisted-installer-create:"+username, false, cache.DefaultExpiration)
+		}
+		authzHandler.client.Cache.Set("assisted-installer-create:prov", true, cache.DefaultExpiration)
+	})
+
+	AfterEach(func() {
+		ctrl.Finish()
+		common.DeleteTestDB(db, dbName)
+	})
+
+	expectGrant := func(user string, allowed bool, times int) {
+		mockOcmAuthorization.EXPECT().AccessReview(
+			gomock.Any(), user, ocm.AMSActionUpdate, subscription.String(), ocm.Subscription).
+			Return(allowed, nil).Times(times)
+	}
+
+	Context("cluster reads", func() {
+		It("owner reads without any access review", func() {
+			p := &ocm.AuthPayload{Username: "owner", Organization: "org1"}
+			Expect(authzHandler.hasClusterReadAccess(context.TODO(), clusterID.String(), p)).To(BeTrue())
+		})
+
+		It("provisioner reads organization-wide", func() {
+			p := &ocm.AuthPayload{Username: "prov", Organization: "org1"}
+			Expect(authzHandler.hasClusterReadAccess(context.TODO(), clusterID.String(), p)).To(BeTrue())
+		})
+
+		It("provisioner cannot read across organizations", func() {
+			p := &ocm.AuthPayload{Username: "prov", Organization: "org2"}
+			Expect(authzHandler.hasClusterReadAccess(context.TODO(), clusterID.String(), p)).To(BeFalse())
+		})
+
+		It("non-provisioner org member WITHOUT a grant is denied (no org-wide read)", func() {
+			expectGrant("member", false, 1)
+			p := &ocm.AuthPayload{Username: "member", Organization: "org1"}
+			Expect(authzHandler.hasClusterReadAccess(context.TODO(), clusterID.String(), p)).To(BeFalse())
+		})
+
+		It("non-provisioner WITH an edit grant may read the delegated draft", func() {
+			expectGrant("engineer", true, 1)
+			p := &ocm.AuthPayload{Username: "engineer", Organization: "org1"}
+			Expect(authzHandler.hasClusterReadAccess(context.TODO(), clusterID.String(), p)).To(BeTrue())
+		})
+	})
+
+	Context("infra-env reads", func() {
+		It("bound infra-env follows the cluster grant: denied without a grant", func() {
+			expectGrant("member", false, 1)
+			p := &ocm.AuthPayload{Username: "member", Organization: "org1"}
+			Expect(authzHandler.checkInfraEnvBasedAccess(context.TODO(), boundIEID.String(), ReadAction, p)).To(BeFalse())
+		})
+
+		It("bound infra-env follows the cluster grant: allowed with a grant", func() {
+			expectGrant("engineer", true, 1)
+			p := &ocm.AuthPayload{Username: "engineer", Organization: "org1"}
+			Expect(authzHandler.checkInfraEnvBasedAccess(context.TODO(), boundIEID.String(), ReadAction, p)).To(BeTrue())
+		})
+
+		It("unbound infra-env is organization-wide for provisioners", func() {
+			p := &ocm.AuthPayload{Username: "prov", Organization: "org1"}
+			Expect(authzHandler.checkInfraEnvBasedAccess(context.TODO(), unboundIEID.String(), ReadAction, p)).To(BeTrue())
+		})
+
+		It("unbound infra-env is owner-only for non-provisioners", func() {
+			p := &ocm.AuthPayload{Username: "member", Organization: "org1"}
+			Expect(authzHandler.checkInfraEnvBasedAccess(context.TODO(), unboundIEID.String(), ReadAction, p)).To(BeFalse())
+
+			owner := &ocm.AuthPayload{Username: "owner", Organization: "org1"}
+			Expect(authzHandler.checkInfraEnvBasedAccess(context.TODO(), unboundIEID.String(), ReadAction, owner)).To(BeTrue())
+		})
+	})
+})
+
 var _ = Describe("IsAdmin", func() {
 	var (
 		ctx     context.Context
@@ -614,10 +918,8 @@ var _ = Describe("authz", func() {
 
 	log.SetOutput(io.Discard)
 
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-
-	mockOcmAuthz := ocm.NewMockOCMAuthorization(ctrl)
+	var ctrl *gomock.Controller
+	var mockOcmAuthz *ocm.MockOCMAuthorization
 	var adminUsers []string
 
 	passAccessReview := func(times int) {
@@ -690,31 +992,34 @@ var _ = Describe("authz", func() {
 	}
 
 	userToken, JwkCert := GetTokenAndCert(false)
-	h, err := restapi.Handler(
-		restapi.Config{
-			AuthAgentAuth: mockAgentAuth,
-			AuthUserAuth:  mockUserAuth,
-			Authorizer: NewAuthzHandler(
-				&Config{
-					AuthType:   TypeRHSSO,
-					JwkCertURL: "",
-					JwkCert:    string(JwkCert),
-				},
-				&ocm.Client{
-					Authorization: mockOcmAuthz,
-					Cache:         authzCache,
-				},
-				log.WithField("pkg", "auth"), nil).CreateAuthorizer(),
-			InstallerAPI:      fakeInventory{},
-			EventsAPI:         &fakeEventsAPI{},
-			Logger:            logrus.Printf,
-			VersionsAPI:       fakeVersionsAPI{},
-			ManagedDomainsAPI: fakeManagedDomainsAPI{},
-			InnerMiddleware:   nil,
-		})
-	Expect(err).To(BeNil())
-
 	BeforeEach(func() {
+		ctrl = gomock.NewController(GinkgoT())
+		mockOcmAuthz = ocm.NewMockOCMAuthorization(ctrl)
+		authzCache.Flush()
+		h, err := restapi.Handler(
+			restapi.Config{
+				AuthAgentAuth: mockAgentAuth,
+				AuthUserAuth:  mockUserAuth,
+				Authorizer: NewAuthzHandler(
+					&Config{
+						AuthType:   TypeRHSSO,
+						JwkCertURL: "",
+						JwkCert:    string(JwkCert),
+					},
+					&ocm.Client{
+						Authorization: mockOcmAuthz,
+						Cache:         authzCache,
+					},
+					log.WithField("pkg", "auth"), nil).CreateAuthorizer(),
+				InstallerAPI:      fakeInventory{},
+				EventsAPI:         &fakeEventsAPI{},
+				Logger:            logrus.Printf,
+				VersionsAPI:       fakeVersionsAPI{},
+				ManagedDomainsAPI: fakeManagedDomainsAPI{},
+				InnerMiddleware:   nil,
+			})
+		Expect(err).To(BeNil())
+
 		server = httptest.NewServer(h)
 
 		srvUrl := &url.URL{
@@ -736,6 +1041,8 @@ var _ = Describe("authz", func() {
 
 	AfterEach(func() {
 		server.Close()
+		ctrl.Finish()
+		authzCache.Flush()
 	})
 
 	verifyResponseErrorCode := func(err error, expectUnauthorizedCode bool) {
@@ -775,10 +1082,13 @@ var _ = Describe("authz", func() {
 	})
 
 	It("access review failure", func() {
+		// The global create right is now enforced only on creation-style routes
+		// (not on reads of existing resources). A failed access review therefore
+		// blocks cluster registration. See cluster-draft-access-delegation #1.
 		failAccessReview(1)
-		passCapabilityReview(1)
+		failCapabilityReview(1) // -> UserRole
 		defer authzCache.Flush()
-		err := getCluster(ctx, userClient)
+		err := registerCluster(ctx, userClient)
 		verifyResponseErrorCode(err, false)
 	})
 
@@ -1558,5 +1868,365 @@ var _ = Describe("imageTokenAuthorizer", func() {
 		ctx = params.SetParam(ctx, "infra_env_id", "76c37ebc-94e5-4ddf-bcf8-3cf27c5edab6")
 
 		Expect(a.imageTokenAuthorizer(ctx)).NotTo(Succeed())
+	})
+})
+
+// Finding 1: request-scoped memoization must bound AMS AccessReview calls when a
+// single request authorizes many resources, without caching across requests
+// (which would delay revocation).
+var _ = Describe("request-scoped AMS access-review memoization", func() {
+	var (
+		db            *gorm.DB
+		dbName        string
+		ctrl          *gomock.Controller
+		authorization *ocm.MockOCMAuthorization
+		handler       *AuthzHandler
+		subA, subB    strfmt.UUID
+		payload       *ocm.AuthPayload
+	)
+
+	// create inserts a cluster owned by "owner" (so the engineer is never the
+	// strict owner) bound to the given subscription, and returns its ID.
+	createCluster := func(sub strfmt.UUID) strfmt.UUID {
+		id := strfmt.UUID(uuid.NewString())
+		Expect(db.Create(&common.Cluster{Cluster: models.Cluster{
+			ID: &id, Kind: swag.String(models.ClusterKindCluster),
+			UserName: "owner", OrgID: "org1", AmsSubscriptionID: sub,
+		}}).Error).To(Succeed())
+		return id
+	}
+
+	BeforeEach(func() {
+		db, dbName = common.PrepareTestDB()
+		ctrl = gomock.NewController(GinkgoT())
+		authorization = ocm.NewMockOCMAuthorization(ctrl)
+		subA = strfmt.UUID(uuid.NewString())
+		subB = strfmt.UUID(uuid.NewString())
+		handler = &AuthzHandler{
+			cfg:    &Config{AuthType: TypeRHSSO, EnableOrgTenancy: true},
+			db:     db,
+			log:    logrus.New(),
+			client: &ocm.Client{Authorization: authorization, Cache: cache.New(time.Minute, time.Minute)},
+		}
+		// The engineer is not a provisioner, forcing the per-subscription grant path.
+		handler.client.Cache.Set("assisted-installer-create:engineer", false, cache.DefaultExpiration)
+		payload = &ocm.AuthPayload{Username: "engineer", Organization: "org1", Role: ocm.UserRole}
+	})
+
+	AfterEach(func() {
+		ctrl.Finish()
+		common.DeleteTestDB(db, dbName)
+	})
+
+	It("issues a single AccessReview per distinct subscription within one request", func() {
+		// Three clusters share subA, two share subB -> six clusters, two subs.
+		clusters := []strfmt.UUID{
+			createCluster(subA), createCluster(subA), createCluster(subA),
+			createCluster(subB), createCluster(subB),
+		}
+		// Exactly one review per distinct subscription, not one per cluster.
+		authorization.EXPECT().AccessReview(gomock.Any(), "engineer", ocm.AMSActionUpdate, subA.String(), ocm.Subscription).
+			Return(true, nil).Times(1)
+		authorization.EXPECT().AccessReview(gomock.Any(), "engineer", ocm.AMSActionUpdate, subB.String(), ocm.Subscription).
+			Return(true, nil).Times(1)
+
+		ctx := context.WithValue(context.Background(), restapi.AuthKey, payload)
+		ctx = ContextWithAccessReviewCache(ctx)
+		for _, id := range clusters {
+			allowed, err := handler.HasAccessTo(ctx, &common.Cluster{Cluster: models.Cluster{ID: &id}}, ReadAction)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(allowed).To(BeTrue())
+		}
+	})
+
+	It("issues one AccessReview per resource when no request cache is present", func() {
+		id1 := createCluster(subA)
+		id2 := createCluster(subA)
+		// Without a request-scoped cache each read consults AMS independently.
+		authorization.EXPECT().AccessReview(gomock.Any(), "engineer", ocm.AMSActionUpdate, subA.String(), ocm.Subscription).
+			Return(true, nil).Times(2)
+
+		ctx := context.WithValue(context.Background(), restapi.AuthKey, payload)
+		for _, id := range []strfmt.UUID{id1, id2} {
+			allowed, err := handler.HasAccessTo(ctx, &common.Cluster{Cluster: models.Cluster{ID: &id}}, ReadAction)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(allowed).To(BeTrue())
+		}
+	})
+
+	It("does not cache across requests, so revocation takes effect on the next request", func() {
+		id := createCluster(subA)
+		gomock.InOrder(
+			authorization.EXPECT().AccessReview(gomock.Any(), "engineer", ocm.AMSActionUpdate, subA.String(), ocm.Subscription).
+				Return(true, nil).Times(1),
+			authorization.EXPECT().AccessReview(gomock.Any(), "engineer", ocm.AMSActionUpdate, subA.String(), ocm.Subscription).
+				Return(false, nil).Times(1),
+		)
+		obj := func() *common.Cluster { return &common.Cluster{Cluster: models.Cluster{ID: &id}} }
+
+		// First request (fresh cache): granted.
+		ctx1 := ContextWithAccessReviewCache(context.WithValue(context.Background(), restapi.AuthKey, payload))
+		Expect(handler.HasAccessTo(ctx1, obj(), ReadAction)).To(BeTrue())
+
+		// Second request (fresh cache): grant revoked, denied immediately.
+		ctx2 := ContextWithAccessReviewCache(context.WithValue(context.Background(), restapi.AuthKey, payload))
+		Expect(handler.HasAccessTo(ctx2, obj(), ReadAction)).To(BeFalse())
+	})
+
+	It("coalesces the update and read reviews of a single object into one AccessReview", func() {
+		id := createCluster(subA)
+		// checkUpdateAccessToObj-style sequence: update check then read check on the
+		// same object. With a request cache this is one AMS review, not two.
+		authorization.EXPECT().AccessReview(gomock.Any(), "engineer", ocm.AMSActionUpdate, subA.String(), ocm.Subscription).
+			Return(true, nil).Times(1)
+
+		ctx := ContextWithAccessReviewCache(context.WithValue(context.Background(), restapi.AuthKey, payload))
+		obj := &common.Cluster{Cluster: models.Cluster{ID: &id}}
+		Expect(handler.HasAccessTo(ctx, obj, UpdateAction)).To(BeTrue())
+		Expect(handler.HasAccessTo(ctx, obj, ReadAction)).To(BeTrue())
+	})
+})
+
+// Finding 3: an empty username must never be treated as ownership.
+var _ = Describe("empty username ownership guard", func() {
+	var (
+		db     *gorm.DB
+		dbName string
+	)
+
+	BeforeEach(func() { db, dbName = common.PrepareTestDB() })
+	AfterEach(func() { common.DeleteTestDB(db, dbName) })
+
+	It("does not match a record whose owner column is empty", func() {
+		handler := &AuthzHandler{
+			cfg: &Config{AuthType: TypeRHSSO, EnableOrgTenancy: true},
+			db:  db, log: logrus.New(),
+		}
+		id := strfmt.UUID(uuid.NewString())
+		// A record with an empty user_name must not be "owned" by an empty-username caller.
+		Expect(db.Create(&common.Cluster{Cluster: models.Cluster{
+			ID: &id, Kind: swag.String(models.ClusterKindCluster), UserName: "", OrgID: "org1",
+		}}).Error).To(Succeed())
+
+		owned, err := handler.isObjectOwnedByUser(id.String(), &common.Cluster{}, &ocm.AuthPayload{Username: ""})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(owned).To(BeFalse())
+	})
+})
+
+var _ = Describe("RHSSO draft delegation requests", func() {
+	var (
+		db                           *gorm.DB
+		dbName                       string
+		ctrl                         *gomock.Controller
+		authorization                *ocm.MockOCMAuthorization
+		handler                      *AuthzHandler
+		server                       *httptest.Server
+		clusterID, infraEnvID, subID strfmt.UUID
+		grant, provisioner           atomic.Bool
+		amsUnavailable               atomic.Bool
+		createUnavailable            atomic.Bool
+	)
+
+	BeforeEach(func() {
+		db, dbName = common.PrepareTestDB()
+		ctrl = gomock.NewController(GinkgoT())
+		authorization = ocm.NewMockOCMAuthorization(ctrl)
+		clusterID = strfmt.UUID(uuid.NewString())
+		infraEnvID = strfmt.UUID(uuid.NewString())
+		subID = strfmt.UUID(uuid.NewString())
+		grant.Store(false)
+		provisioner.Store(false)
+		amsUnavailable.Store(false)
+		createUnavailable.Store(false)
+		Expect(db.Create(&common.Cluster{Cluster: models.Cluster{
+			ID: &clusterID, Kind: swag.String(models.ClusterKindCluster),
+			UserName: "owner", OrgID: "org1", AmsSubscriptionID: subID,
+		}}).Error).NotTo(HaveOccurred())
+		Expect(db.Create(&common.InfraEnv{InfraEnv: models.InfraEnv{
+			ID: &infraEnvID, UserName: "engineer", OrgID: "org1", ClusterID: clusterID,
+		}}).Error).NotTo(HaveOccurred())
+
+		handler = &AuthzHandler{
+			cfg: &Config{AuthType: TypeRHSSO, EnableOrgTenancy: true, AllowDeleteWithEditGrant: false},
+			db:  db, log: logrus.New(),
+			client: &ocm.Client{Authorization: authorization, Cache: cache.New(time.Minute, time.Minute)},
+		}
+		authorization.EXPECT().AccessReview(gomock.Any(), "engineer", ocm.AMSActionCreate, "", ocm.BareMetalClusterResource).
+			DoAndReturn(func(context.Context, string, string, string, string) (bool, error) {
+				if createUnavailable.Load() {
+					return false, errors.New("AMS unavailable")
+				}
+				return provisioner.Load(), nil
+			}).AnyTimes()
+		authorization.EXPECT().AccessReview(gomock.Any(), "engineer", ocm.AMSActionUpdate, subID.String(), ocm.Subscription).
+			DoAndReturn(func(context.Context, string, string, string, string) (bool, error) {
+				if amsUnavailable.Load() {
+					return false, errors.New("AMS unavailable")
+				}
+				return grant.Load(), nil
+			}).AnyTimes()
+		authorization.EXPECT().AccessReview(gomock.Any(), "engineer", ocm.AMSActionDelete, subID.String(), ocm.Subscription).
+			Return(false, nil).AnyTimes()
+		// Pull-secret authentication caches and reuses this payload between requests.
+		agentPayload := &ocm.AuthPayload{Username: "engineer", Organization: "org1", Role: ocm.UserRole}
+		h, err := restapi.Handler(restapi.Config{
+			AuthUserAuth: func(string) (interface{}, error) {
+				return &ocm.AuthPayload{Username: "engineer", Organization: "org1", Role: ocm.UserRole}, nil
+			},
+			AuthAgentAuth: func(string) (interface{}, error) { return agentPayload, nil },
+			Authorizer:    handler.CreateAuthorizer(), InstallerAPI: fakeInventory{},
+			InnerMiddleware: params.ContextHandler(), Logger: func(string, ...interface{}) {},
+		})
+		Expect(err).NotTo(HaveOccurred())
+		server = httptest.NewServer(h)
+	})
+
+	AfterEach(func() {
+		server.Close()
+		ctrl.Finish()
+		common.DeleteTestDB(db, dbName)
+	})
+
+	request := func(method, path, body string) int {
+		req, err := http.NewRequest(method, server.URL+"/api/assisted-install/v2"+path, strings.NewReader(body))
+		Expect(err).NotTo(HaveOccurred())
+		req.Header.Set("Authorization", "Bearer engineer")
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := server.Client().Do(req)
+		Expect(err).NotTo(HaveOccurred())
+		defer resp.Body.Close()
+		_, err = io.Copy(io.Discard, resp.Body)
+		Expect(err).NotTo(HaveOccurred())
+		return resp.StatusCode
+	}
+
+	It("hides an unassigned cluster and its credentials from an organization member", func() {
+		Expect(request(http.MethodGet, "/clusters/"+clusterID.String(), "")).To(Equal(http.StatusNotFound))
+		Expect(request(http.MethodGet, "/clusters/"+clusterID.String()+"/credentials", "")).To(Equal(http.StatusNotFound))
+	})
+
+	It("permits a delegated read and install without allowing cluster creation", func() {
+		grant.Store(true)
+		Expect(request(http.MethodGet, "/clusters/"+clusterID.String(), "")).To(Equal(http.StatusOK))
+		Expect(request(http.MethodPost, "/clusters/"+clusterID.String()+"/actions/install", "")).To(Equal(http.StatusAccepted))
+		Expect(request(http.MethodPost, "/clusters", `{}`)).To(Equal(http.StatusForbidden))
+		Expect(request(http.MethodPost, "/clusters/import", `{}`)).To(Equal(http.StatusForbidden))
+	})
+
+	It("requires separate delete permission for an update-only delegate", func() {
+		grant.Store(true)
+		Expect(request(http.MethodDelete, "/clusters/"+clusterID.String(), "")).To(Equal(http.StatusForbidden))
+		Expect(request(http.MethodDelete, "/infra-envs/"+infraEnvID.String(), "")).To(Equal(http.StatusForbidden))
+	})
+
+	It("revokes reads and image URL generation on an engineer-created bound InfraEnv", func() {
+		grant.Store(true)
+		Expect(request(http.MethodGet, "/infra-envs/"+infraEnvID.String(), "")).To(Equal(http.StatusOK))
+		grant.Store(false)
+		Expect(request(http.MethodGet, "/infra-envs/"+infraEnvID.String(), "")).To(Equal(http.StatusNotFound))
+		Expect(request(http.MethodGet, "/infra-envs/"+infraEnvID.String()+"/downloads/image-url", "")).To(Equal(http.StatusNotFound))
+	})
+
+	It("applies the same grant requirement to internal reads", func() {
+		ctx := context.WithValue(context.Background(), restapi.AuthKey, &ocm.AuthPayload{
+			Username: "engineer", Organization: "org1", Role: ocm.UserRole,
+		})
+		cluster, err := common.GetClusterFromDB(db, clusterID, common.SkipEagerLoading)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(handler.HasAccessTo(ctx, cluster, ReadAction)).To(BeFalse())
+		infraEnv, err := common.GetInfraEnvFromDB(db, infraEnvID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(handler.HasAccessTo(ctx, infraEnv, ReadAction)).To(BeFalse())
+	})
+
+	It("fails closed when AMS is unavailable", func() {
+		grant.Store(true)
+		Expect(request(http.MethodGet, "/clusters/"+clusterID.String(), "")).To(Equal(http.StatusOK))
+		amsUnavailable.Store(true)
+		Expect(request(http.MethodGet, "/clusters/"+clusterID.String(), "")).To(Equal(http.StatusInternalServerError))
+	})
+
+	It("does not cache a failed global access review", func() {
+		createUnavailable.Store(true)
+		Expect(request(http.MethodGet, "/clusters/"+clusterID.String(), "")).To(Equal(http.StatusInternalServerError))
+		createUnavailable.Store(false)
+		grant.Store(true)
+		Expect(request(http.MethodGet, "/clusters/"+clusterID.String(), "")).To(Equal(http.StatusOK))
+	})
+
+	It("does not request an unscoped grant when the cluster has no subscription", func() {
+		Expect(db.Model(&common.Cluster{}).Where("id = ?", clusterID).Update("ams_subscription_id", "").Error).To(Succeed())
+		Expect(request(http.MethodGet, "/clusters/"+clusterID.String(), "")).To(Equal(http.StatusNotFound))
+	})
+
+	It("does not treat an empty organization as shared ownership", func() {
+		Expect(db.Model(&common.Cluster{}).Where("id = ?", clusterID).Update("org_id", "").Error).To(Succeed())
+		provisioner.Store(true)
+		ctx := context.WithValue(context.Background(), restapi.AuthKey, &ocm.AuthPayload{
+			Username: "engineer", Role: ocm.UserRole,
+		})
+		obj := &common.Cluster{Cluster: models.Cluster{ID: &clusterID}}
+		Expect(handler.HasAccessTo(ctx, obj, ReadAction)).To(BeFalse())
+	})
+
+	It("keeps read-only administrators read-only even on their own cluster", func() {
+		ctx := context.WithValue(context.Background(), restapi.AuthKey, &ocm.AuthPayload{
+			Username: "owner", Organization: "org1", Role: ocm.ReadOnlyAdminRole,
+		})
+		obj := &common.Cluster{Cluster: models.Cluster{ID: &clusterID}}
+		Expect(handler.HasAccessTo(ctx, obj, ReadAction)).To(BeTrue())
+		Expect(handler.HasAccessTo(ctx, obj, UpdateAction)).To(BeFalse())
+		Expect(handler.HasAccessTo(ctx, obj, DeleteAction)).To(BeFalse())
+	})
+
+	It("preserves organization-wide reads for provisioners", func() {
+		provisioner.Store(true)
+		Expect(request(http.MethodGet, "/clusters/"+clusterID.String(), "")).To(Equal(http.StatusOK))
+	})
+
+	It("safely authorizes concurrent requests sharing a cached agent identity", func() {
+		grant.Store(true)
+		const count = 8
+		statuses := make(chan int, count)
+		requestErrors := make(chan error, count)
+		for i := 0; i < count; i++ {
+			go func() {
+				req, err := http.NewRequest(http.MethodGet, server.URL+"/api/assisted-install/v2/clusters/"+clusterID.String(), nil)
+				if err != nil {
+					requestErrors <- err
+					return
+				}
+				req.Header.Set("X-Secret-Key", "test-pull-secret")
+				resp, err := server.Client().Do(req)
+				if err != nil {
+					requestErrors <- err
+					return
+				}
+				defer resp.Body.Close()
+				if _, err = io.Copy(io.Discard, resp.Body); err != nil {
+					requestErrors <- err
+					return
+				}
+				statuses <- resp.StatusCode
+			}()
+		}
+		for i := 0; i < count; i++ {
+			select {
+			case err := <-requestErrors:
+				Expect(err).NotTo(HaveOccurred())
+			case status := <-statuses:
+				Expect(status).To(Equal(http.StatusOK))
+			}
+		}
+	})
+})
+
+var _ = Describe("delete grant configuration", func() {
+	It("defaults to preserving edit-grant deletion when unset", func() {
+		// A unique prefix avoids depending on the developer's service configuration.
+		var cfg Config
+		Expect(envconfig.Process("DRAFT_DELEGATION_DEFAULT_TEST", &cfg)).To(Succeed())
+		Expect(cfg.AllowDeleteWithEditGrant).To(BeTrue())
 	})
 })
