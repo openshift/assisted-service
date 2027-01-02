@@ -24,7 +24,7 @@ type InfraEnvUpdateParams struct {
 	AdditionalNtpSources *string `json:"additional_ntp_sources,omitempty"`
 
 	// Allows users to change the additional_trust_bundle infra-env field
-	// Max Length: 65535
+	// Max Length: 1048576
 	AdditionalTrustBundle *string `json:"additional_trust_bundle,omitempty"`
 
 	// JSON formatted string containing the user overrides for the initial ignition config.
@@ -112,7 +112,7 @@ func (m *InfraEnvUpdateParams) validateAdditionalTrustBundle(formats strfmt.Regi
 		return nil
 	}
 
-	if err := validate.MaxLength("additional_trust_bundle", "body", *m.AdditionalTrustBundle, 65535); err != nil {
+	if err := validate.MaxLength("additional_trust_bundle", "body", *m.AdditionalTrustBundle, 1048576); err != nil {
 		return err
 	}
 
